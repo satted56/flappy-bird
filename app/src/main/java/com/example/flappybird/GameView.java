@@ -76,6 +76,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     private final Paint spritePaint = new Paint();       // no filtering = crisp pixels
     private final Paint textPaint = new Paint();
     private final Paint strokePaint = new Paint();
+    private Typeface bodyFace, pixelFace;
     private final Paint flashPaint = new Paint();
     private final Paint uiShapePaint = new Paint();       // crisp pixel-art shapes
     private final Paint dimPaint = new Paint();
@@ -219,20 +220,24 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
 
         textPaint.setColor(Color.WHITE);
         textPaint.setTextAlign(Paint.Align.CENTER);
-        Typeface face;
         try {
-            face = Typeface.createFromAsset(context.getAssets(), "fonts/PixelifySans-Bold.ttf");
+            bodyFace = Typeface.createFromAsset(context.getAssets(), "fonts/Inter-Bold.ttf");
         } catch (Exception e) {
-            face = Typeface.create(Typeface.DEFAULT, Typeface.BOLD);
+            bodyFace = Typeface.create(Typeface.DEFAULT, Typeface.BOLD);
         }
-        textPaint.setTypeface(face);
+        pixelFace = bodyFace;
+        try {
+            pixelFace = Typeface.createFromAsset(context.getAssets(), "fonts/PixelifySans-Bold.ttf");
+        } catch (Exception ignored) {
+        }
+        textPaint.setTypeface(bodyFace);
         textPaint.setAntiAlias(true);
-        textPaint.setTextScaleX(0.78f);
+        textPaint.setTextScaleX(1f);
         labelPaint.setColor(C_DARK);
-        labelPaint.setTypeface(face);
+        labelPaint.setTypeface(bodyFace);
         labelPaint.setAntiAlias(true);
-        labelPaint.setTextScaleX(0.78f);
-        strokePaint.setTextScaleX(0.78f);
+        labelPaint.setTextScaleX(1f);
+        strokePaint.setTextScaleX(1f);
         uiShapePaint.setAntiAlias(false);
         dimPaint.setColor(Color.argb(76, 18, 28, 38));
         overlayPaint.setColor(Color.argb(170, 18, 28, 38));
@@ -641,11 +646,33 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         return centerY - (fm.ascent + fm.descent) / 2f;
     }
 
+    private float fitTextSize(String s, float preferred, float maxWidth) {
+        if (s == null || s.isEmpty() || maxWidth <= 0f) return preferred;
+        textPaint.setTypeface(bodyFace);
+        textPaint.setTextScaleX(1f);
+        textPaint.setTextSize(preferred);
+        float width = textPaint.measureText(s);
+        if (width <= maxWidth) return preferred;
+        return Math.max(9f, preferred * maxWidth / width);
+    }
+
+    private float fitHeadingSize(String s, float preferred, float maxWidth) {
+        if (s == null || s.isEmpty() || maxWidth <= 0f) return preferred;
+        textPaint.setTypeface(pixelFace);
+        textPaint.setTextScaleX(0.9f);
+        textPaint.setTextSize(preferred);
+        float width = textPaint.measureText(s);
+        textPaint.setTypeface(bodyFace);
+        textPaint.setTextScaleX(1f);
+        if (width <= maxWidth) return preferred;
+        return Math.max(9f, preferred * maxWidth / width);
+    }
+
     private void drawPlainText(Canvas c, String s, float cx, float baseline, float size, int color) {
         textPaint.setShader(null);
         textPaint.setStyle(Paint.Style.FILL);
         textPaint.setTextAlign(Paint.Align.CENTER);
-        textPaint.setTextScaleX(0.78f);
+        textPaint.setTextScaleX(1f);
         textPaint.setColor(color);
         textPaint.setTextSize(size);
         c.drawText(s, cx, baseline, textPaint);
@@ -655,7 +682,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         textPaint.setShader(null);
         textPaint.setStyle(Paint.Style.FILL);
         textPaint.setTextAlign(Paint.Align.LEFT);
-        textPaint.setTextScaleX(0.78f);
+        textPaint.setTextScaleX(1f);
         textPaint.setColor(color);
         textPaint.setTextSize(size);
         c.drawText(s, x, baseline, textPaint);
@@ -665,7 +692,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         textPaint.setShader(null);
         textPaint.setStyle(Paint.Style.FILL);
         textPaint.setTextAlign(Paint.Align.RIGHT);
-        textPaint.setTextScaleX(0.78f);
+        textPaint.setTextScaleX(1f);
         textPaint.setColor(color);
         textPaint.setTextSize(size);
         c.drawText(s, x, baseline, textPaint);
@@ -677,12 +704,12 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         textPaint.setShader(null);
         textPaint.setStyle(Paint.Style.FILL);
         textPaint.setTextAlign(Paint.Align.CENTER);
-        textPaint.setTextScaleX(0.78f);
+        textPaint.setTextScaleX(1f);
         textPaint.setTextSize(size);
         strokePaint.setShader(null);
         strokePaint.setStyle(Paint.Style.STROKE);
         strokePaint.setTextAlign(Paint.Align.CENTER);
-        strokePaint.setTextScaleX(0.78f);
+        strokePaint.setTextScaleX(1f);
         strokePaint.setTextSize(size);
         strokePaint.setStrokeJoin(Paint.Join.ROUND);
         strokePaint.setStrokeCap(Paint.Cap.ROUND);
@@ -703,14 +730,19 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     private void drawPixelGradientText(Canvas c, String s, float cx, float baseline, float size,
                                        int topColor, int midColor, int bottomColor,
                                        int outlineColor, float outlineW,
-                                       int shadowColor, float shadowDx, float shadowDy) {
+                                       int shadowColor, float shadowDx, float shadowDy,
+                                       boolean pixelHeading) {
+        Typeface tf = pixelHeading && pixelFace != null ? pixelFace : bodyFace;
+        float sx = pixelHeading ? 0.9f : 1f;
+        textPaint.setTypeface(tf);
+        strokePaint.setTypeface(tf);
         textPaint.setStyle(Paint.Style.FILL);
         textPaint.setTextAlign(Paint.Align.CENTER);
-        textPaint.setTextScaleX(0.78f);
+        textPaint.setTextScaleX(sx);
         textPaint.setTextSize(size);
         strokePaint.setStyle(Paint.Style.STROKE);
         strokePaint.setTextAlign(Paint.Align.CENTER);
-        strokePaint.setTextScaleX(0.78f);
+        strokePaint.setTextScaleX(sx);
         strokePaint.setTextSize(size);
         strokePaint.setStrokeJoin(Paint.Join.ROUND);
         strokePaint.setStrokeCap(Paint.Cap.ROUND);
@@ -736,13 +768,17 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         textPaint.setColor(Color.WHITE);
         c.drawText(s, cx, baseline, textPaint);
         textPaint.setShader(null);
+        textPaint.setTypeface(bodyFace);
+        strokePaint.setTypeface(bodyFace);
+        textPaint.setTextScaleX(1f);
+        strokePaint.setTextScaleX(1f);
     }
 
     private void drawPixelButton(Canvas c, RectF r, String label,
                                  int base, int highlight, int shadow, boolean selected, float textSize) {
-        float cut = Math.min(8f, r.height() * 0.18f);
-        float bw = Math.max(2.5f, Math.min(4f, r.height() * 0.075f));
-        RectF sh = new RectF(r.left, r.top + 4f, r.right, r.bottom + 4f);
+        float cut = Math.min(6f, r.height() * 0.14f);
+        float bw = Math.max(2f, Math.min(3f, r.height() * 0.065f));
+        RectF sh = new RectF(r.left, r.top + 3.5f, r.right, r.bottom + 3.5f);
         uiShapePaint.setStyle(Paint.Style.FILL);
         uiShapePaint.setColor(Color.argb(88, 26, 18, 22));
         c.drawPath(pixelPath(sh, cut), uiShapePaint);
@@ -771,12 +807,13 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         c.drawRect(in.right - 2.5f, in.top, in.right, in.bottom, uiShapePaint);
         c.restore();
         if (label != null && !label.isEmpty()) {
-            textPaint.setTextSize(textSize);
+            float size = fitTextSize(label, textSize, r.width() - bw * 2f - 12f);
+            textPaint.setTextSize(size);
             float baseline = centeredBaseline(textPaint, r.centerY());
-            drawPixelText(c, label, r.centerX(), baseline, textSize,
+            drawPixelText(c, label, r.centerX(), baseline, size,
                     selected ? Color.rgb(255, 252, 240) : Color.rgb(255, 250, 236),
-                    C_DARK2, Math.max(2.6f, textSize * 0.15f),
-                    Color.argb(120, 28, 18, 20), 1.4f, 2.0f);
+                    C_DARK2, Math.max(2f, size * 0.11f),
+                    Color.argb(110, 28, 18, 20), 1f, 1.6f);
         }
     }
 
@@ -861,35 +898,37 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
 
     private void drawGameOver(Canvas c) {
         c.drawRect(0, 0, worldW, WORLD_H, dimPaint);
-        drawPixelGradientText(c, "GAME OVER", worldW / 2f, 202f, 72f,
+        float overSize = fitHeadingSize("GAME OVER", 66f, worldW * 0.84f);
+        drawPixelGradientText(c, "GAME OVER", worldW / 2f, 202f, overSize,
                 Color.rgb(255, 249, 208), Color.rgb(255, 190, 76), Color.rgb(232, 82, 42),
-                C_DARK, 8f, Color.rgb(108, 52, 32), 4f, 5f);
+                C_DARK, Math.max(3.5f, overSize * 0.07f), Color.rgb(108, 52, 32),
+                overSize * 0.035f, overSize * 0.05f, true);
 
         RectF tag = new RectF(worldW / 2f - 64f, 220f, worldW / 2f + 64f, 252f);
-        drawDifficultyButton(c, tag, diff, false, 24f);
+        drawDifficultyButton(c, tag, diff, false, fitTextSize("NORMAL", 24f, tag.width() - 16f));
 
         float pw = Math.min(worldW - 76f, 312f);
         RectF panel = new RectF((worldW - pw) / 2f, 274f, (worldW + pw) / 2f, 424f);
-        drawPixelPanel(c, panel, C_PANEL, C_DARK, 4.5f, 6f, 14f);
+        drawPixelPanel(c, panel, C_PANEL, C_DARK, 4f, 5f, 9f);
 
         float midX = worldW / 2f;
         float halfW = pw / 2f;
         uiShapePaint.setColor(Color.argb(85, 122, 92, 72));
         c.drawRect(midX - 1f, panel.top + 22f, midX + 1f, panel.bottom - 22f, uiShapePaint);
 
-        drawPlainText(c, "SCORE", panel.left + halfW / 2f, panel.top + 42f, 24f, C_MUTED);
+        drawPlainText(c, "SCORE", panel.left + halfW / 2f, panel.top + 42f, 22f, C_MUTED);
         drawPlainText(c, newBest ? "NEW BEST" : "BEST", panel.right - halfW / 2f,
-                panel.top + 42f, 24f, newBest ? Color.rgb(224, 126, 26) : C_MUTED);
+                panel.top + 42f, 22f, newBest ? Color.rgb(224, 126, 26) : C_MUTED);
 
         float valueBaseline = panel.top + 112f;
         drawPlainText(c, String.valueOf(score), panel.left + halfW / 2f, valueBaseline + 3f,
-                62f, Color.rgb(224, 198, 156));
+                60f, Color.rgb(224, 198, 156));
         drawPlainText(c, String.valueOf(score), panel.left + halfW / 2f, valueBaseline,
-                62f, C_DARK);
+                60f, C_DARK);
         drawPlainText(c, String.valueOf(best), panel.right - halfW / 2f, valueBaseline + 3f,
-                62f, Color.rgb(224, 198, 156));
+                60f, Color.rgb(224, 198, 156));
         drawPlainText(c, String.valueOf(best), panel.right - halfW / 2f, valueBaseline,
-                62f, C_DARK);
+                60f, C_DARK);
 
         float bw = 220f, bh = 58f;
         restartRect.set(midX - bw / 2f, 458f, midX + bw / 2f, 458f + bh);
@@ -937,19 +976,20 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
 
         // HUD
         if (state == State.READY) {
-            float titleSize = Math.min(72f, worldW * 0.80f / 4.68f);
+            float titleSize = fitHeadingSize("FLAPPY BIRD", 64f, worldW * 0.84f);
             drawPixelGradientText(c, "FLAPPY BIRD", worldW / 2f, 212f, titleSize,
                     Color.rgb(255, 252, 232), Color.rgb(255, 233, 150), Color.rgb(247, 180, 66),
-                    C_DARK, Math.max(6f, titleSize * 0.11f), Color.rgb(128, 73, 35),
-                    titleSize * 0.055f, titleSize * 0.07f);
-            float tapSize = Math.min(48f, (worldW - 40f) / 5.24f);
+                    C_DARK, Math.max(3.5f, titleSize * 0.07f), Color.rgb(128, 73, 35),
+                    titleSize * 0.035f, titleSize * 0.05f, true);
+            float tapSize = fitTextSize("Tap to start", 46f, worldW - 48f);
             drawPixelText(c, "Tap to start", worldW / 2f, 442f, tapSize,
-                    Color.rgb(255, 250, 236), C_DARK, Math.max(4.5f, tapSize * 0.125f),
-                    Color.rgb(95, 62, 44), tapSize * 0.062f, tapSize * 0.083f);
-            float bestSize = Math.min(36f, (worldW - 40f) / 3.19f);
-            drawPixelText(c, "Best  " + best, worldW / 2f, 496f, bestSize,
-                    Color.rgb(255, 250, 236), C_DARK, Math.max(4f, bestSize * 0.14f),
-                    Color.rgb(95, 62, 44), bestSize * 0.07f, bestSize * 0.083f);
+                    Color.rgb(255, 250, 236), C_DARK, Math.max(3.5f, tapSize * 0.08f),
+                    Color.rgb(95, 62, 44), tapSize * 0.045f, tapSize * 0.07f);
+            String bestLabel = "Best  " + best;
+            float bestSize = fitTextSize(bestLabel, 34f, worldW - 48f);
+            drawPixelText(c, bestLabel, worldW / 2f, 496f, bestSize,
+                    Color.rgb(255, 250, 236), C_DARK, Math.max(3.5f, bestSize * 0.10f),
+                    Color.rgb(95, 62, 44), bestSize * 0.05f, bestSize * 0.07f);
 
             // RANKS button (top-left)
             ranksRect.set(20f, 22f, 138f, 74f);
@@ -959,16 +999,19 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             // difficulty selector
             float margin = 34f, gap = 12f, bh = 52f, by = 530f;
             float bw = (worldW - 2f * margin - 2f * gap) / 3f;
-            float diffTextSize = Math.min(30f, bw * 0.265f);
+            float diffTextSize = fitTextSize("NORMAL", 26f, bw - 22f);
             for (int i = 0; i < 3; i++) {
                 diffRects[i].set(margin + i * (bw + gap), by,
                         margin + i * (bw + gap) + bw, by + bh);
                 drawDifficultyButton(c, diffRects[i], i, i == diff, diffTextSize);
             }
         } else if (state == State.PLAYING || deadTime <= 0.4f) {
-            drawPixelGradientText(c, String.valueOf(score), worldW / 2f, 132f, 78f,
+            String scoreLabel = String.valueOf(score);
+            float hudSize = fitTextSize(scoreLabel, 68f, worldW * 0.5f);
+            drawPixelGradientText(c, scoreLabel, worldW / 2f, 132f, hudSize,
                     Color.rgb(255, 250, 230), Color.rgb(255, 222, 130), Color.rgb(246, 166, 55),
-                    C_DARK, 8f, Color.rgb(128, 73, 35), 4f, 5f);
+                    C_DARK, Math.max(4f, hudSize * 0.08f), Color.rgb(128, 73, 35),
+                    hudSize * 0.04f, hudSize * 0.06f, false);
         }
 
         if (state == State.DEAD && deadTime > 0.4f) {
@@ -999,7 +1042,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         float py = Math.max(56f, (WORLD_H - panelH) / 2f - 16f);
 
         RectF panel = new RectF(px, py, px + panelW, py + panelH);
-        drawPixelPanel(c, panel, C_PANEL, C_DARK, 4.5f, 7f, 14f);
+        drawPixelPanel(c, panel, C_PANEL, C_DARK, 4f, 5f, 9f);
 
         drawPlainText(c, "SETTINGS", worldW / 2f, py + 55f, 38f, Color.rgb(224, 196, 150));
         drawPlainText(c, "SETTINGS", worldW / 2f, py + 52f, 38f, C_DARK);
@@ -1027,11 +1070,11 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     }
 
     private void drawSettingRow(Canvas c, RectF rect, String label, boolean enabled) {
-        drawPixelPanel(c, rect, C_ROW, C_ROW_BORDER, 2.8f, 0f, 10f);
+        drawPixelPanel(c, rect, C_ROW, C_ROW_BORDER, 2.5f, 0f, 7f);
 
         labelPaint.setColor(C_DARK);
-        labelPaint.setTextScaleX(0.78f);
-        labelPaint.setTextSize(26f);
+        labelPaint.setTextScaleX(1f);
+        labelPaint.setTextSize(24f);
         labelPaint.setTextAlign(Paint.Align.LEFT);
         c.drawText(label, rect.left + 18f, centeredBaseline(labelPaint, rect.centerY()), labelPaint);
 
@@ -1041,22 +1084,22 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         toggleTrackRect.set(tx, ty, tx + tw, ty + th);
         drawPixelPanel(c, toggleTrackRect,
                 enabled ? C_GREEN_BASE : Color.rgb(150, 144, 154),
-                C_DARK, 2.8f, 0f, 8f);
+                C_DARK, 2.5f, 0f, 6f);
 
         float kx = enabled ? tx + tw - th / 2f : tx + th / 2f;
         RectF knob = new RectF(kx - 12f, rect.centerY() - 12f, kx + 12f, rect.centerY() + 12f);
-        drawPixelPanel(c, knob, C_CREAM, C_DARK, 2.6f, 0f, 6f);
+        drawPixelPanel(c, knob, C_CREAM, C_DARK, 2.4f, 0f, 4f);
     }
 
     private void drawNicknameRow(Canvas c, RectF rect) {
-        drawPixelPanel(c, rect, C_ROW, C_ROW_BORDER, 2.8f, 0f, 10f);
+        drawPixelPanel(c, rect, C_ROW, C_ROW_BORDER, 2.5f, 0f, 7f);
         labelPaint.setColor(C_DARK);
-        labelPaint.setTextScaleX(0.78f);
-        labelPaint.setTextSize(26f);
+        labelPaint.setTextScaleX(1f);
+        labelPaint.setTextSize(24f);
         labelPaint.setTextAlign(Paint.Align.LEFT);
         c.drawText("NICKNAME", rect.left + 18f, centeredBaseline(labelPaint, rect.centerY()), labelPaint);
         String name = hasNickname() ? nickname : "Set name";
-        labelPaint.setTextSize(20f);
+        labelPaint.setTextSize(18f);
         labelPaint.setTextAlign(Paint.Align.RIGHT);
         c.drawText(name, rect.right - 16f, centeredBaseline(labelPaint, rect.centerY()), labelPaint);
     }
@@ -1071,7 +1114,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         float py = Math.max(48f, (WORLD_H - panelH) / 2f - 10f);
 
         RectF panel = new RectF(px, py, px + panelW, py + panelH);
-        drawPixelPanel(c, panel, C_PANEL, C_DARK, 4.5f, 7f, 14f);
+        drawPixelPanel(c, panel, C_PANEL, C_DARK, 4f, 5f, 9f);
 
         drawPlainText(c, "RANKS", worldW / 2f, py + 55f, 38f, Color.rgb(224, 196, 150));
         drawPlainText(c, "RANKS", worldW / 2f, py + 52f, 38f, C_DARK);
@@ -1081,11 +1124,11 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         float tabW = (panelW - 44f - 16f) / 3f;
         float tabY = py + 74f;
         float tabH = 42f;
+        float tabTextSize = fitTextSize("NORMAL", Math.min(23f, tabW * 0.265f), tabW - 16f);
         for (int i = 0; i < 3; i++) {
             ranksTabRects[i].set(tabX + i * (tabW + 8f), tabY,
                     tabX + i * (tabW + 8f) + tabW, tabY + tabH);
-            drawDifficultyButton(c, ranksTabRects[i], i, i == ranksMode,
-                    Math.min(23f, tabW * 0.265f));
+            drawDifficultyButton(c, ranksTabRects[i], i, i == ranksMode, tabTextSize);
         }
 
         // Loading / offline / empty / list states.
@@ -1118,13 +1161,13 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
                 if (y + RANKS_ROW_H <= listTop || y >= listBottom) continue;
                 Leaderboard.Entry entry = ranksEntries.get(i);
                 RectF row = new RectF(rowX, y, rowX + rowW, y + RANKS_ROW_H);
-                drawPixelPanel(c, row, C_ROW, C_ROW_BORDER, 1.8f, 0f, 7f);
-                textPaint.setTextSize(19f);
+                drawPixelPanel(c, row, C_ROW, C_ROW_BORDER, 1.8f, 0f, 5f);
+                textPaint.setTextSize(18f);
                 float baseline = centeredBaseline(textPaint, row.centerY());
-                drawPlainTextLeft(c, String.valueOf(i + 1), row.left + 12f, baseline, 19f, C_MUTED);
-                drawPlainTextLeft(c, entry.name, row.left + 40f, baseline, 19f, C_DARK);
+                drawPlainTextLeft(c, String.valueOf(i + 1), row.left + 12f, baseline, 18f, C_MUTED);
+                drawPlainTextLeft(c, entry.name, row.left + 40f, baseline, 18f, C_DARK);
                 drawPlainTextRight(c, String.valueOf(entry.score), row.right - 12f,
-                        baseline, 19f, C_DARK);
+                        baseline, 18f, C_DARK);
             }
             c.restore();
 
