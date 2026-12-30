@@ -10,6 +10,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.media.AudioAttributes;
@@ -112,18 +113,44 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     private final RectF settingsCheckRect = new RectF();
     private final RectF settingsCloseRect = new RectF();
     private final RectF toggleTrackRect = new RectF();
-    private final Paint settingsBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint settingsBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint settingsIconPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint settingsKnobPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint overlayPaint = new Paint();
-    private final Paint panelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint panelStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint panelShadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint rowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint togglePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint toggleBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint uiFillPaint = new Paint();
+    private final Path uiPath = new Path();
+
+    private static final int UI_OUTLINE = Color.rgb(83, 56, 70); // #533846
+    private static final int UI_CREAM = Color.rgb(255, 248, 232);
+    private static final int UI_CREAM_BUTTON = Color.rgb(255, 243, 214);
+    private static final int UI_ROW = Color.rgb(245, 234, 213);
+    private static final int UI_ORANGE = Color.rgb(236, 154, 36);
+    private static final int UI_GREEN = Color.rgb(115, 191, 46);
+    private static final int UI_RED = Color.rgb(214, 62, 38);
+    private static final int UI_TOGGLE_OFF = Color.rgb(155, 143, 150);
+    private static final int[] DIFF_COLORS = {UI_GREEN, UI_ORANGE, UI_RED};
+
+    // Visual press feedback only; does not change tap rects or actions.
+    private static final int PRESS_RANKS = 1;
+    private static final int PRESS_SETTINGS = 2;
+    private static final int PRESS_RESTART = 3;
+    private static final int PRESS_CHECK_UPDATES = 4;
+    private static final int PRESS_DONE = 5;
+    private static final int PRESS_RANKS_RETRY = 6;
+    private static final int PRESS_RANKS_CLOSE = 7;
+    private static final int PRESS_DIFF_BASE = 10;
+    private static final int PRESS_RANKS_TAB_BASE = 20;
+    private static final long PRESS_MIN_NS = 100_000_000L;
+    private static final long TOGGLE_SNAP_NS = 110_000_000L;
+    private volatile int pressedButton;
+    private volatile boolean pressedPointerDown;
+    private volatile long pressedStartNs;
+
+    // Toggle snap animation (UI only).
+    private volatile float soundToggleFrom = 1f;
+    private volatile float vibrationToggleFrom = 1f;
+    private volatile float nightToggleFrom;
+    private volatile long soundToggleStartNs;
+    private volatile long vibrationToggleStartNs;
+    private volatile long nightToggleStartNs;
 
     // ---- Ranks overlay ----
     private static final float RANKS_ROW_H = 30f;
@@ -190,48 +217,37 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         vibrationEnabled = readBoolean(KEY_VIBRATION, true);
         nightMode = readBoolean(KEY_NIGHT, false);
         setDifficulty(readInt("diff", 1), false);
-
-        settingsBgPaint.setColor(Color.argb(175, 84, 56, 71));
-        settingsBorderPaint.setColor(Color.argb(230, 255, 255, 255));
-        settingsBorderPaint.setStyle(Paint.Style.STROKE);
-        settingsBorderPaint.setStrokeWidth(2.5f);
-        settingsIconPaint.setColor(Color.WHITE);
-        settingsIconPaint.setStyle(Paint.Style.STROKE);
-        settingsIconPaint.setStrokeWidth(2.6f);
-        settingsIconPaint.setStrokeCap(Paint.Cap.ROUND);
-        settingsKnobPaint.setColor(Color.WHITE);
-        settingsKnobPaint.setStyle(Paint.Style.FILL);
+        soundToggleFrom = soundEnabled ? 1f : 0f;
+        vibrationToggleFrom = vibrationEnabled ? 1f : 0f;
+        nightToggleFrom = nightMode ? 1f : 0f;
 
         spritePaint.setFilterBitmap(false);
         spritePaint.setAntiAlias(false);
+
+        uiFillPaint.setStyle(Paint.Style.FILL);
+        uiFillPaint.setAntiAlias(false);
+        overlayPaint.setColor(Color.argb(170, 18, 28, 38));
 
         textPaint.setColor(Color.WHITE);
         textPaint.setTextAlign(Paint.Align.CENTER);
         Typeface face;
         try {
-            face = Typeface.createFromAsset(context.getAssets(), "fonts/Inter-Bold.ttf");
+            face = Typeface.createFromAsset(context.getAssets(), "fonts/PixelifySans-Bold.ttf");
         } catch (Exception e) {
             face = Typeface.create(Typeface.DEFAULT, Typeface.BOLD);
         }
         textPaint.setTypeface(face);
         textPaint.setAntiAlias(true);
-        labelPaint.setColor(Color.rgb(84, 56, 71));
+        textPaint.setFakeBoldText(true);
+        labelPaint.setColor(UI_OUTLINE);
         labelPaint.setTypeface(face);
-        overlayPaint.setColor(Color.argb(170, 18, 28, 38));
-        panelPaint.setColor(Color.rgb(255, 248, 232));
-        panelStrokePaint.setColor(Color.rgb(84, 56, 71));
-        panelStrokePaint.setStyle(Paint.Style.STROKE);
-        panelStrokePaint.setStrokeWidth(5f);
-        panelShadowPaint.setColor(Color.argb(75, 0, 0, 0));
-        rowPaint.setColor(Color.rgb(240, 246, 250));
-        togglePaint.setStyle(Paint.Style.FILL);
-        toggleBorderPaint.setColor(Color.rgb(84, 56, 71));
-        toggleBorderPaint.setStyle(Paint.Style.STROKE);
-        toggleBorderPaint.setStrokeWidth(2.5f);
+        labelPaint.setAntiAlias(true);
+        labelPaint.setFakeBoldText(true);
         strokePaint.set(textPaint);
         strokePaint.setStyle(Paint.Style.STROKE);
-        strokePaint.setColor(Color.rgb(84, 56, 71));
-        strokePaint.setStrokeJoin(Paint.Join.ROUND);
+        strokePaint.setColor(UI_OUTLINE);
+        strokePaint.setStrokeJoin(Paint.Join.MITER);
+        strokePaint.setStrokeCap(Paint.Cap.SQUARE);
 
         flashPaint.setColor(Color.WHITE);
 
@@ -455,11 +471,17 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     }
 
     public void setSoundEnabled(boolean enabled) {
+        long now = System.nanoTime();
+        soundToggleFrom = togglePosition(0, soundEnabled, now);
+        soundToggleStartNs = now;
         soundEnabled = enabled;
         prefs.edit().putBoolean(KEY_SOUND, enabled).apply();
     }
 
     public void setVibrationEnabled(boolean enabled) {
+        long now = System.nanoTime();
+        vibrationToggleFrom = togglePosition(1, vibrationEnabled, now);
+        vibrationToggleStartNs = now;
         vibrationEnabled = enabled;
         prefs.edit().putBoolean(KEY_VIBRATION, enabled).apply();
     }
@@ -469,6 +491,9 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     }
 
     public void setNightMode(boolean enabled) {
+        long now = System.nanoTime();
+        nightToggleFrom = togglePosition(2, nightMode, now);
+        nightToggleStartNs = now;
         nightMode = enabled;
         prefs.edit().putBoolean(KEY_NIGHT, enabled).apply();
         vibrate(18);
@@ -656,9 +681,209 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     private void drawText(Canvas c, String s, float x, float y, float size) {
         textPaint.setTextSize(size);
         strokePaint.setTextSize(size);
-        strokePaint.setStrokeWidth(size / 6f);
+        strokePaint.setStrokeWidth(Math.max(2.5f, size / 5.5f));
         c.drawText(s, x, y, strokePaint);
         c.drawText(s, x, y, textPaint);
+    }
+
+    private void drawCenteredText(Canvas c, String s, float cx, float cy, float size) {
+        textPaint.setTextSize(size);
+        strokePaint.setTextSize(size);
+        strokePaint.setStrokeWidth(Math.max(2.5f, size / 5.5f));
+        Paint.FontMetrics fm = textPaint.getFontMetrics();
+        float baseline = cy - (fm.ascent + fm.descent) / 2f;
+        c.drawText(s, cx, baseline, strokePaint);
+        c.drawText(s, cx, baseline, textPaint);
+    }
+
+    private void drawButtonLabel(Canvas c, String s, RectF rect, float size, boolean pressed) {
+        drawCenteredText(c, s, rect.centerX(), rect.centerY() + (pressed ? 4f : 0f), size);
+    }
+
+    private void drawLabel(Canvas c, String s, float x, float cy, float size, Paint.Align align) {
+        labelPaint.setColor(UI_OUTLINE);
+        labelPaint.setTextSize(size);
+        labelPaint.setTextAlign(align);
+        Paint.FontMetrics fm = labelPaint.getFontMetrics();
+        float baseline = cy - (fm.ascent + fm.descent) / 2f;
+        c.drawText(s, x, baseline, labelPaint);
+    }
+
+    private void drawUiRect(Canvas c, float l, float t, float r, float b, int color) {
+        if (r <= l || b <= t) return;
+        uiFillPaint.setColor(color);
+        uiFillPaint.setStyle(Paint.Style.FILL);
+        c.drawRect(l, t, r, b, uiFillPaint);
+    }
+
+    private int lightenColor(int color, float amount) {
+        int r = Color.red(color), g = Color.green(color), b = Color.blue(color);
+        return Color.rgb(
+                r + (int) ((255 - r) * amount),
+                g + (int) ((255 - g) * amount),
+                b + (int) ((255 - b) * amount));
+    }
+
+    private int darkenColor(int color, float amount) {
+        return Color.rgb(
+                (int) (Color.red(color) * (1f - amount)),
+                (int) (Color.green(color) * (1f - amount)),
+                (int) (Color.blue(color) * (1f - amount)));
+    }
+
+    private int dimColor(int color) {
+        return Color.rgb(
+                (int) (Color.red(color) * 0.58f),
+                (int) (Color.green(color) * 0.58f),
+                (int) (Color.blue(color) * 0.58f));
+    }
+
+    private void drawSteppedPath(Canvas c, RectF r, float step, int color) {
+        float s = step;
+        uiPath.reset();
+        uiPath.moveTo(r.left + 2f * s, r.top);
+        uiPath.lineTo(r.right - 2f * s, r.top);
+        uiPath.lineTo(r.right - 2f * s, r.top + s);
+        uiPath.lineTo(r.right - s, r.top + s);
+        uiPath.lineTo(r.right - s, r.top + 2f * s);
+        uiPath.lineTo(r.right, r.top + 2f * s);
+        uiPath.lineTo(r.right, r.bottom - 2f * s);
+        uiPath.lineTo(r.right - s, r.bottom - 2f * s);
+        uiPath.lineTo(r.right - s, r.bottom - s);
+        uiPath.lineTo(r.right - 2f * s, r.bottom - s);
+        uiPath.lineTo(r.right - 2f * s, r.bottom);
+        uiPath.lineTo(r.left + 2f * s, r.bottom);
+        uiPath.lineTo(r.left + 2f * s, r.bottom - s);
+        uiPath.lineTo(r.left + s, r.bottom - s);
+        uiPath.lineTo(r.left + s, r.bottom - 2f * s);
+        uiPath.lineTo(r.left, r.bottom - 2f * s);
+        uiPath.lineTo(r.left, r.top + 2f * s);
+        uiPath.lineTo(r.left + s, r.top + 2f * s);
+        uiPath.lineTo(r.left + s, r.top + s);
+        uiPath.lineTo(r.left + 2f * s, r.top + s);
+        uiPath.close();
+        uiFillPaint.setColor(color);
+        uiFillPaint.setStyle(Paint.Style.FILL);
+        uiFillPaint.setAntiAlias(false);
+        c.drawPath(uiPath, uiFillPaint);
+    }
+
+    private void drawPixelPanel(Canvas c, RectF rect, float step) {
+        RectF shadow = new RectF(rect);
+        shadow.offset(0f, 7f);
+        drawSteppedPath(c, shadow, step, Color.argb(80, 0, 0, 0));
+        drawSteppedPath(c, rect, step, UI_OUTLINE);
+        RectF inner = new RectF(rect.left + 4f, rect.top + 4f,
+                rect.right - 4f, rect.bottom - 4f);
+        drawSteppedPath(c, inner, step, UI_CREAM);
+    }
+
+    private void drawPixelInset(Canvas c, RectF rect, int fill, float border) {
+        drawUiRect(c, rect.left, rect.top, rect.right, rect.bottom, UI_OUTLINE);
+        float l = rect.left + border;
+        float t = rect.top + border;
+        float r = rect.right - border;
+        float b = rect.bottom - border;
+        drawUiRect(c, l, t, r, b, fill);
+        drawUiRect(c, l, t, r, Math.min(b, t + 2.5f), lightenColor(fill, 0.25f));
+    }
+
+    private void drawPixelButton(Canvas c, RectF rect, int faceColor, boolean pressed,
+                                 boolean selected) {
+        float dy = pressed ? 4f : 0f;
+        float l = rect.left;
+        float t = rect.top + dy;
+        float r = rect.right;
+        float b = rect.bottom + dy;
+        if (selected) {
+            drawUiRect(c, l, t, r, b, Color.WHITE);
+            l += 2.5f;
+            t += 2.5f;
+            r -= 2.5f;
+            b -= 2.5f;
+        }
+        drawUiRect(c, l, t, r, b, UI_OUTLINE);
+        float border = 3f;
+        float il = l + border;
+        float it = t + border;
+        float ir = r - border;
+        float ib = b - border;
+        drawUiRect(c, il, it, ir, ib, faceColor);
+        float topH = Math.min(5f, Math.max(3f, (ib - it) * 0.14f));
+        drawUiRect(c, il, it, ir, it + topH, lightenColor(faceColor, 0.42f));
+        float lipH = Math.min(9f, Math.max(5f, (ib - it) * 0.18f));
+        drawUiRect(c, il, ib - lipH, ir, ib, darkenColor(faceColor, 0.38f));
+    }
+
+    private void drawPixelToggle(Canvas c, RectF track, boolean enabled, float pos) {
+        drawUiRect(c, track.left, track.top, track.right, track.bottom, UI_OUTLINE);
+        float l = track.left + 3f;
+        float t = track.top + 3f;
+        float r = track.right - 3f;
+        float b = track.bottom - 3f;
+        int trackColor = enabled ? UI_GREEN : UI_TOGGLE_OFF;
+        drawUiRect(c, l, t, r, b, trackColor);
+        drawUiRect(c, l, t, r, t + 4f, lightenColor(trackColor, 0.32f));
+        drawUiRect(c, l, b - 5f, r, b, darkenColor(trackColor, 0.25f));
+
+        float thumbSize = 26f;
+        float thumbX = track.left + 5f + pos * (track.width() - 10f - thumbSize);
+        float thumbY = track.centerY() - thumbSize / 2f;
+        drawUiRect(c, thumbX, thumbY, thumbX + thumbSize, thumbY + thumbSize, UI_OUTLINE);
+        float f = 3f;
+        drawUiRect(c, thumbX + f, thumbY + f, thumbX + thumbSize - f,
+                thumbY + thumbSize - f, UI_CREAM);
+        drawUiRect(c, thumbX + f, thumbY + f, thumbX + thumbSize - f,
+                thumbY + f + 3f, Color.WHITE);
+    }
+
+    private void drawSettingsIcon(Canvas c, RectF rect, boolean pressed) {
+        float dy = pressed ? 4f : 0f;
+        float left = rect.left + 11f;
+        float right = rect.right - 11f;
+        float cy = rect.centerY() + dy;
+        float span = right - left;
+        for (int i = -1; i <= 1; i++) {
+            float y = cy + i * 8.5f;
+            drawUiRect(c, left, y - 1.8f, right, y + 1.8f, UI_OUTLINE);
+            float kx = i == -1 ? left + span * 0.68f
+                    : i == 0 ? left + span * 0.34f : left + span * 0.54f;
+            drawUiRect(c, kx - 4.5f, y - 4.5f, kx + 4.5f, y + 4.5f, UI_OUTLINE);
+            drawUiRect(c, kx - 2f, y - 2f, kx + 2f, y + 2f, Color.WHITE);
+        }
+    }
+
+    private float togglePosition(int idx, boolean enabled, long now) {
+        float target = enabled ? 1f : 0f;
+        long start;
+        float from;
+        if (idx == 0) {
+            start = soundToggleStartNs;
+            from = soundToggleFrom;
+        } else if (idx == 1) {
+            start = vibrationToggleStartNs;
+            from = vibrationToggleFrom;
+        } else {
+            start = nightToggleStartNs;
+            from = nightToggleFrom;
+        }
+        if (start == 0L) return target;
+        long elapsed = now - start;
+        if (elapsed >= TOGGLE_SNAP_NS) return target;
+        float t = Math.max(0f, elapsed / (float) TOGGLE_SNAP_NS);
+        float eased = 1f - (1f - t) * (1f - t) * (1f - t);
+        return from + (target - from) * eased;
+    }
+
+    private void markPressed(int id) {
+        pressedButton = id;
+        pressedStartNs = System.nanoTime();
+        pressedPointerDown = true;
+    }
+
+    private boolean isPressed(int id, long now) {
+        return pressedButton == id
+                && (pressedPointerDown || now - pressedStartNs < PRESS_MIN_NS);
     }
 
     private void render(Canvas c) {
@@ -691,6 +916,8 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         drawBitmap(c, b, -b.getWidth() * BIRD_SCALE / 2f, -b.getHeight() * BIRD_SCALE / 2f, BIRD_SCALE, BIRD_SCALE);
         c.restore();
 
+        long uiNow = System.nanoTime();
+
         // HUD
         if (state == State.READY) {
             drawText(c, "FLAPPY BIRD", worldW / 2, 190, 44);
@@ -700,9 +927,9 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             // RANKS button (top-left)
             float rw = 108f, rh = 44f, rm = 20f;
             ranksRect.set(rm, rm, rm + rw, rm + rh);
-            c.drawRoundRect(ranksRect, 12f, 12f, settingsBgPaint);
-            c.drawRoundRect(ranksRect, 12f, 12f, settingsBorderPaint);
-            drawText(c, "RANKS", ranksRect.centerX(), ranksRect.centerY() + 7f, 20f);
+            boolean ranksPressed = isPressed(PRESS_RANKS, uiNow);
+            drawPixelButton(c, ranksRect, UI_CREAM_BUTTON, ranksPressed, false);
+            drawButtonLabel(c, "RANKS", ranksRect, 20f, ranksPressed);
 
             // difficulty selector
             float bw = Math.min(100f, (worldW - 40f) / 3f - 8f), bh = 52f, gap = 8f;
@@ -710,16 +937,10 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             for (int i = 0; i < 3; i++) {
                 diffRects[i].set(startX + i * (bw + gap), 500, startX + i * (bw + gap) + bw, 500 + bh);
                 boolean sel = i == diff;
-                int[] cols = {Color.rgb(115, 191, 46), Color.rgb(236, 154, 36), Color.rgb(214, 62, 38)};
-                Paint fill = new Paint();
-                fill.setColor(sel ? cols[i] : Color.argb(150, 84, 56, 71));
-                c.drawRoundRect(diffRects[i], 10, 10, fill);
-                Paint edge = new Paint();
-                edge.setStyle(Paint.Style.STROKE);
-                edge.setStrokeWidth(sel ? 5 : 2);
-                edge.setColor(sel ? Color.WHITE : Color.rgb(84, 56, 71));
-                c.drawRoundRect(diffRects[i], 10, 10, edge);
-                drawText(c, DIFF_NAMES[i], diffRects[i].centerX(), diffRects[i].centerY() + 8, 20);
+                boolean pressed = isPressed(PRESS_DIFF_BASE + i, uiNow);
+                int face = sel ? DIFF_COLORS[i] : dimColor(DIFF_COLORS[i]);
+                drawPixelButton(c, diffRects[i], face, pressed, sel);
+                drawButtonLabel(c, DIFF_NAMES[i], diffRects[i], 20f, pressed);
             }
         } else {
             drawText(c, String.valueOf(score), worldW / 2, 140, 84);
@@ -732,24 +953,17 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             drawText(c, "Best  " + best, worldW / 2, 402, 44);
             float rw = restart.getWidth() * 1.6f, rh = restart.getHeight() * 1.6f;
             restartRect.set(worldW / 2 - rw / 2, 450, worldW / 2 + rw / 2, 450 + rh);
-            c.drawBitmap(restart, null, restartRect, spritePaint);
+            boolean restartPressed = isPressed(PRESS_RESTART, uiNow);
+            drawPixelButton(c, restartRect, UI_ORANGE, restartPressed, false);
+            drawButtonLabel(c, "RESTART", restartRect, 28f, restartPressed);
         }
 
         // Settings button (top-right)
         float ss = 44f, sm = 20f;
         settingsRect.set(worldW - sm - ss, sm, worldW - sm, sm + ss);
-        c.drawRoundRect(settingsRect, 12f, 12f, settingsBgPaint);
-        c.drawRoundRect(settingsRect, 12f, 12f, settingsBorderPaint);
-        float left = settingsRect.left + 11f;
-        float right = settingsRect.right - 11f;
-        float cy = settingsRect.centerY();
-        float span = right - left;
-        for (int i = -1; i <= 1; i++) {
-            float y = cy + i * 8.5f;
-            c.drawLine(left, y, right, y, settingsIconPaint);
-            float kx = i == -1 ? left + span * 0.68f : i == 0 ? left + span * 0.34f : left + span * 0.54f;
-            c.drawCircle(kx, y, 3.2f, settingsKnobPaint);
-        }
+        boolean settingsPressed = isPressed(PRESS_SETTINGS, uiNow);
+        drawPixelButton(c, settingsRect, UI_CREAM_BUTTON, settingsPressed, false);
+        drawSettingsIcon(c, settingsRect, settingsPressed);
 
         if (flash > 0) {
             flashPaint.setAlpha((int) (flash * 200));
@@ -761,6 +975,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     }
 
     private void drawSettingsOverlay(Canvas c) {
+        long now = System.nanoTime();
         c.drawRect(0, 0, worldW, WORLD_H, overlayPaint);
 
         float panelW = Math.min(worldW - 36f, 316f);
@@ -768,13 +983,9 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         float px = (worldW - panelW) / 2f;
         float py = Math.max(56f, (WORLD_H - panelH) / 2f - 16f);
 
-        RectF shadow = new RectF(px, py + 6f, px + panelW, py + panelH + 6f);
-        c.drawRoundRect(shadow, 24f, 24f, panelShadowPaint);
         RectF panel = new RectF(px, py, px + panelW, py + panelH);
-        c.drawRoundRect(panel, 24f, 24f, panelPaint);
-        c.drawRoundRect(panel, 24f, 24f, panelStrokePaint);
-
-        drawText(c, "SETTINGS", worldW / 2f, py + 54f, 34f);
+        drawPixelPanel(c, panel, 7f);
+        drawCenteredText(c, "SETTINGS", worldW / 2f, py + 40f, 34f);
 
         float rowX = px + 22f;
         float rowW = panelW - 44f;
@@ -784,61 +995,49 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         vibrationSettingRect.set(rowX, firstY + rowH + 10f, rowX + rowW, firstY + 2 * rowH + 10f);
         nightSettingRect.set(rowX, firstY + 2 * (rowH + 10f), rowX + rowW,
                 firstY + 3 * rowH + 20f);
-        drawSettingRow(c, soundSettingRect, "SOUND", soundEnabled);
-        drawSettingRow(c, vibrationSettingRect, "VIBRATION", vibrationEnabled);
-        drawSettingRow(c, nightSettingRect, "NIGHT MODE", nightMode);
+        drawSettingRow(c, soundSettingRect, "SOUND", soundEnabled,
+                togglePosition(0, soundEnabled, now));
+        drawSettingRow(c, vibrationSettingRect, "VIBRATION", vibrationEnabled,
+                togglePosition(1, vibrationEnabled, now));
+        drawSettingRow(c, nightSettingRect, "NIGHT MODE", nightMode,
+                togglePosition(2, nightMode, now));
 
         nicknameSettingRect.set(rowX, firstY + 3 * (rowH + 10f), rowX + rowW,
                 firstY + 4 * rowH + 30f);
         drawNicknameRow(c, nicknameSettingRect);
 
         settingsCheckRect.set(rowX, py + 356f, rowX + rowW, py + 402f);
-        c.drawRoundRect(settingsCheckRect, 14f, 14f, rowPaint);
-        c.drawRoundRect(settingsCheckRect, 14f, 14f, toggleBorderPaint);
-        labelPaint.setTextSize(18f);
-        labelPaint.setTextAlign(Paint.Align.CENTER);
-        c.drawText("CHECK FOR UPDATES", settingsCheckRect.centerX(),
-                settingsCheckRect.centerY() + 6f, labelPaint);
+        boolean checkPressed = isPressed(PRESS_CHECK_UPDATES, now);
+        drawPixelButton(c, settingsCheckRect, UI_CREAM_BUTTON, checkPressed, false);
+        drawButtonLabel(c, "CHECK FOR UPDATES", settingsCheckRect, 17.5f, checkPressed);
 
         settingsCloseRect.set(rowX, py + 416f, rowX + rowW, py + 470f);
-        togglePaint.setColor(Color.rgb(115, 191, 46));
-        c.drawRoundRect(settingsCloseRect, 16f, 16f, togglePaint);
-        c.drawRoundRect(settingsCloseRect, 16f, 16f, settingsBorderPaint);
-        drawText(c, "DONE", settingsCloseRect.centerX(), settingsCloseRect.centerY() + 9f, 24f);
+        boolean donePressed = isPressed(PRESS_DONE, now);
+        drawPixelButton(c, settingsCloseRect, UI_GREEN, donePressed, false);
+        drawButtonLabel(c, "DONE", settingsCloseRect, 24f, donePressed);
     }
 
-    private void drawSettingRow(Canvas c, RectF rect, String label, boolean enabled) {
-        c.drawRoundRect(rect, 16f, 16f, rowPaint);
-        labelPaint.setTextSize(22f);
-        labelPaint.setTextAlign(Paint.Align.LEFT);
-        c.drawText(label, rect.left + 18f, rect.centerY() + 8f, labelPaint);
+    private void drawSettingRow(Canvas c, RectF rect, String label, boolean enabled,
+                                float togglePos) {
+        drawPixelInset(c, rect, UI_ROW, 2.5f);
+        drawLabel(c, label, rect.left + 18f, rect.centerY(), 22f, Paint.Align.LEFT);
 
         float tw = 78f, th = 36f;
         float tx = rect.right - 16f - tw;
         float ty = rect.centerY() - th / 2f;
         toggleTrackRect.set(tx, ty, tx + tw, ty + th);
-        togglePaint.setColor(enabled ? Color.rgb(115, 191, 46) : Color.rgb(155, 143, 150));
-        c.drawRoundRect(toggleTrackRect, th / 2f, th / 2f, togglePaint);
-        c.drawRoundRect(toggleTrackRect, th / 2f, th / 2f, toggleBorderPaint);
-
-        float kx = enabled ? tx + tw - th / 2f : tx + th / 2f;
-        c.drawCircle(kx, rect.centerY(), 13f, settingsKnobPaint);
-        c.drawCircle(kx, rect.centerY(), 13f, toggleBorderPaint);
+        drawPixelToggle(c, toggleTrackRect, enabled, togglePos);
     }
 
     private void drawNicknameRow(Canvas c, RectF rect) {
-        c.drawRoundRect(rect, 16f, 16f, rowPaint);
-        c.drawRoundRect(rect, 16f, 16f, toggleBorderPaint);
-        labelPaint.setTextSize(20f);
-        labelPaint.setTextAlign(Paint.Align.LEFT);
-        c.drawText("NICKNAME", rect.left + 18f, rect.centerY() + 7f, labelPaint);
+        drawPixelInset(c, rect, UI_ROW, 2.5f);
+        drawLabel(c, "NICKNAME", rect.left + 18f, rect.centerY(), 20f, Paint.Align.LEFT);
         String name = hasNickname() ? nickname : "Set name";
-        labelPaint.setTextSize(13f);
-        labelPaint.setTextAlign(Paint.Align.RIGHT);
-        c.drawText(name, rect.right - 16f, rect.centerY() + 5f, labelPaint);
+        drawLabel(c, name, rect.right - 16f, rect.centerY(), 15f, Paint.Align.RIGHT);
     }
 
     private void drawRanksOverlay(Canvas c) {
+        long now = System.nanoTime();
         c.drawRect(0, 0, worldW, WORLD_H, overlayPaint);
         ranksListRect.setEmpty();
 
@@ -847,47 +1046,38 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         float px = (worldW - panelW) / 2f;
         float py = Math.max(48f, (WORLD_H - panelH) / 2f - 10f);
 
-        RectF shadow = new RectF(px, py + 6f, px + panelW, py + panelH + 6f);
-        c.drawRoundRect(shadow, 24f, 24f, panelShadowPaint);
         RectF panel = new RectF(px, py, px + panelW, py + panelH);
-        c.drawRoundRect(panel, 24f, 24f, panelPaint);
-        c.drawRoundRect(panel, 24f, 24f, panelStrokePaint);
-
-        drawText(c, "RANKS", worldW / 2f, py + 52f, 34f);
+        drawPixelPanel(c, panel, 7f);
+        drawCenteredText(c, "RANKS", worldW / 2f, py + 38f, 34f);
 
         // Difficulty tabs.
         float tabX = px + 22f;
         float tabW = (panelW - 44f - 16f) / 3f;
         float tabY = py + 74f;
         float tabH = 42f;
-        int[] cols = {Color.rgb(115, 191, 46), Color.rgb(236, 154, 36), Color.rgb(214, 62, 38)};
         for (int i = 0; i < 3; i++) {
             ranksTabRects[i].set(tabX + i * (tabW + 8f), tabY,
                     tabX + i * (tabW + 8f) + tabW, tabY + tabH);
             boolean sel = i == ranksMode;
-            togglePaint.setColor(sel ? cols[i] : Color.argb(150, 84, 56, 71));
-            c.drawRoundRect(ranksTabRects[i], 12f, 12f, togglePaint);
-            c.drawRoundRect(ranksTabRects[i], 12f, 12f,
-                    sel ? settingsBorderPaint : toggleBorderPaint);
-            drawText(c, DIFF_NAMES[i], ranksTabRects[i].centerX(),
-                    ranksTabRects[i].centerY() + 7f, 18f);
+            boolean pressed = isPressed(PRESS_RANKS_TAB_BASE + i, now);
+            int face = sel ? DIFF_COLORS[i] : dimColor(DIFF_COLORS[i]);
+            drawPixelButton(c, ranksTabRects[i], face, pressed, sel);
+            drawButtonLabel(c, DIFF_NAMES[i], ranksTabRects[i], 18f, pressed);
         }
 
         // Loading / offline / empty / list states.
         if (ranksLoading) {
-            drawText(c, "Loading...", worldW / 2f, py + 300f, 28f);
+            drawCenteredText(c, "Loading...", worldW / 2f, py + 300f, 28f);
         } else if (ranksOffline) {
-            drawText(c, "OFFLINE", worldW / 2f, py + 268f, 30f);
-            drawText(c, "Couldn't load scores", worldW / 2f, py + 306f, 22f);
+            drawCenteredText(c, "OFFLINE", worldW / 2f, py + 268f, 30f);
+            drawLabel(c, "Couldn't load scores", worldW / 2f, py + 306f, 20f,
+                    Paint.Align.CENTER);
             ranksRetryRect.set(px + 22f, py + 336f, px + panelW - 22f, py + 382f);
-            c.drawRoundRect(ranksRetryRect, 14f, 14f, rowPaint);
-            c.drawRoundRect(ranksRetryRect, 14f, 14f, toggleBorderPaint);
-            labelPaint.setTextSize(18f);
-            labelPaint.setTextAlign(Paint.Align.CENTER);
-            c.drawText("TAP TO RETRY", ranksRetryRect.centerX(),
-                    ranksRetryRect.centerY() + 6f, labelPaint);
+            boolean retryPressed = isPressed(PRESS_RANKS_RETRY, now);
+            drawPixelButton(c, ranksRetryRect, UI_CREAM_BUTTON, retryPressed, false);
+            drawButtonLabel(c, "TAP TO RETRY", ranksRetryRect, 18f, retryPressed);
         } else if (ranksEntries.isEmpty()) {
-            drawText(c, "NO SCORES YET", worldW / 2f, py + 300f, 26f);
+            drawCenteredText(c, "NO SCORES YET", worldW / 2f, py + 300f, 26f);
         } else {
             float rowX = px + 22f;
             float rowW = panelW - 44f;
@@ -907,17 +1097,13 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
                 if (y + RANKS_ROW_H <= listTop || y >= listBottom) continue;
                 Leaderboard.Entry entry = ranksEntries.get(i);
                 RectF row = new RectF(rowX, y, rowX + rowW, y + RANKS_ROW_H);
-                c.drawRoundRect(row, 10f, 10f, rowPaint);
-                labelPaint.setColor(Color.rgb(84, 56, 71));
-                labelPaint.setTextSize(16f);
-                labelPaint.setTextAlign(Paint.Align.LEFT);
-                c.drawText(String.valueOf(i + 1), row.left + 14f,
-                        row.centerY() + 6f, labelPaint);
-                c.drawText(entry.name, row.left + 42f,
-                        row.centerY() + 6f, labelPaint);
-                labelPaint.setTextAlign(Paint.Align.RIGHT);
-                c.drawText(String.valueOf(entry.score), row.right - 14f,
-                        row.centerY() + 6f, labelPaint);
+                drawPixelInset(c, row, UI_ROW, 1.5f);
+                drawLabel(c, String.valueOf(i + 1), row.left + 14f, row.centerY(), 16f,
+                        Paint.Align.LEFT);
+                drawLabel(c, entry.name, row.left + 42f, row.centerY(), 16f,
+                        Paint.Align.LEFT);
+                drawLabel(c, String.valueOf(entry.score), row.right - 14f, row.centerY(), 16f,
+                        Paint.Align.RIGHT);
             }
             c.restore();
 
@@ -925,24 +1111,20 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
                 float trackX = rowX + rowW + 7f;
                 float trackTop = listTop;
                 float trackH = RANKS_LIST_H;
-                togglePaint.setColor(Color.argb(70, 84, 56, 71));
-                c.drawRoundRect(new RectF(trackX, trackTop, trackX + 4f, trackTop + trackH),
-                        2f, 2f, togglePaint);
+                drawUiRect(c, trackX, trackTop, trackX + 4f, trackTop + trackH,
+                        Color.argb(70, 83, 56, 70));
                 float contentH = RANKS_LIST_H + maxScroll;
                 float thumbH = Math.max(28f, trackH * (RANKS_LIST_H / contentH));
                 float thumbY = trackTop + (ranksScroll / maxScroll) * (trackH - thumbH);
-                togglePaint.setColor(Color.rgb(84, 56, 71));
-                c.drawRoundRect(new RectF(trackX, thumbY, trackX + 4f, thumbY + thumbH),
-                        2f, 2f, togglePaint);
+                drawUiRect(c, trackX, thumbY, trackX + 4f, thumbY + thumbH, UI_OUTLINE);
             }
         }
 
         ranksCloseRect.set(px + 22f, py + panelH - 85f, px + panelW - 22f,
                 py + panelH - 35f);
-        togglePaint.setColor(Color.rgb(115, 191, 46));
-        c.drawRoundRect(ranksCloseRect, 16f, 16f, togglePaint);
-        c.drawRoundRect(ranksCloseRect, 16f, 16f, settingsBorderPaint);
-        drawText(c, "CLOSE", ranksCloseRect.centerX(), ranksCloseRect.centerY() + 8f, 24f);
+        boolean closePressed = isPressed(PRESS_RANKS_CLOSE, now);
+        drawPixelButton(c, ranksCloseRect, UI_GREEN, closePressed, false);
+        drawButtonLabel(c, "CLOSE", ranksCloseRect, 24f, closePressed);
     }
 
     // ---- Input ----
@@ -950,6 +1132,9 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     public boolean onTouchEvent(MotionEvent e) {
         int action = e.getActionMasked();
         float wx = e.getX() / scale, wy = e.getY() / scale;
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            pressedPointerDown = false;
+        }
         if (ranksOpen && action != MotionEvent.ACTION_DOWN) {
             if (ranksDragging) {
                 if (action == MotionEvent.ACTION_MOVE) {
@@ -977,8 +1162,10 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             } else if (nicknameSettingRect.contains(wx, wy)) {
                 if (settingsListener != null) settingsListener.onEditNickname();
             } else if (settingsCheckRect.contains(wx, wy)) {
+                markPressed(PRESS_CHECK_UPDATES);
                 checkForUpdatesFromSettings();
             } else if (settingsCloseRect.contains(wx, wy)) {
+                markPressed(PRESS_DONE);
                 onSettingsClosed();
             }
             return true;
@@ -986,13 +1173,16 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         if (ranksOpen) {
             for (int i = 0; i < 3; i++) {
                 if (ranksTabRects[i].contains(wx, wy)) {
+                    markPressed(PRESS_RANKS_TAB_BASE + i);
                     if (i != ranksMode) loadRanks(i);
                     return true;
                 }
             }
             if (ranksOffline && ranksRetryRect.contains(wx, wy)) {
+                markPressed(PRESS_RANKS_RETRY);
                 loadRanks(ranksMode);
             } else if (ranksCloseRect.contains(wx, wy)) {
+                markPressed(PRESS_RANKS_CLOSE);
                 closeRanksIfOpen();
             } else if (ranksListRect.contains(wx, wy)
                     && ranksEntries.size() > RANKS_VISIBLE_ROWS) {
@@ -1003,17 +1193,20 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             return true;
         }
         if (settingsRect.contains(wx, wy)) {
+            markPressed(PRESS_SETTINGS);
             openSettings();
             return true;
         }
         switch (state) {
             case READY:
                 if (ranksRect.contains(wx, wy)) {
+                    markPressed(PRESS_RANKS);
                     openRanks();
                     return true;
                 }
                 for (int i = 0; i < 3; i++) {
                     if (diffRects[i].contains(wx, wy)) {
+                        markPressed(PRESS_DIFF_BASE + i);
                         if (i != diff) setDifficulty(i, true);
                         return true;
                     }
@@ -1025,7 +1218,10 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
                 flap();
                 break;
             case DEAD:
-                if (deadTime > 0.4f && restartRect.contains(wx, wy)) resetGame();
+                if (deadTime > 0.4f && restartRect.contains(wx, wy)) {
+                    markPressed(PRESS_RESTART);
+                    resetGame();
+                }
                 break;
         }
         return true;

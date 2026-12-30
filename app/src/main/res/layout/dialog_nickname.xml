@@ -4,6 +4,8 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="@drawable/bg_update_card"
+    android:clipChildren="false"
+    android:clipToPadding="false"
     android:elevation="12dp"
     android:orientation="vertical"
     android:paddingStart="24dp"
@@ -26,9 +28,13 @@
         android:layout_marginTop="8dp"
         android:gravity="center"
         android:includeFontPadding="false"
+        android:shadowColor="#533846"
+        android:shadowDx="0"
+        android:shadowDy="2"
+        android:shadowRadius="3"
         android:text="@string/nickname_title_first"
-        android:textColor="#543847"
-        android:textSize="23sp"
+        android:textColor="#FFFFFF"
+        android:textSize="24sp"
         android:textStyle="bold" />
 
     <TextView
@@ -39,8 +45,8 @@
         android:gravity="center"
         android:lineSpacingExtra="2dp"
         android:text="@string/nickname_subtitle"
-        android:textColor="#7A6472"
-        android:textSize="13sp" />
+        android:textColor="#6B5563"
+        android:textSize="14sp" />
 
     <EditText
         android:id="@+id/nickname_input"
@@ -56,9 +62,9 @@
         android:paddingStart="16dp"
         android:paddingEnd="16dp"
         android:singleLine="true"
-        android:textColor="#543847"
-        android:textColorHint="#B09CA8"
-        android:textSize="16sp"
+        android:textColor="#533846"
+        android:textColorHint="#A895A2"
+        android:textSize="17sp"
         android:textStyle="bold" />
 
     <TextView
@@ -68,8 +74,8 @@
         android:layout_marginTop="6dp"
         android:gravity="center"
         android:text="@string/nickname_error"
-        android:textColor="#D63E26"
-        android:textSize="12sp"
+        android:textColor="#C8321E"
+        android:textSize="13sp"
         android:textStyle="bold"
         android:visibility="gone" />
 
@@ -77,6 +83,8 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="18dp"
+        android:clipChildren="false"
+        android:clipToPadding="false"
         android:orientation="horizontal">
 
         <Button
@@ -91,11 +99,15 @@
             android:minHeight="0dp"
             android:minWidth="0dp"
             android:padding="0dp"
+            android:shadowColor="#533846"
+            android:shadowDx="0"
+            android:shadowDy="1"
+            android:shadowRadius="2"
             android:stateListAnimator="@null"
             android:text="@string/nickname_cancel"
             android:textAllCaps="false"
-            android:textColor="#543847"
-            android:textSize="16sp"
+            android:textColor="#FFFFFF"
+            android:textSize="17sp"
             android:textStyle="bold" />
 
         <Button
@@ -110,11 +122,15 @@
             android:minHeight="0dp"
             android:minWidth="0dp"
             android:padding="0dp"
+            android:shadowColor="#533846"
+            android:shadowDx="0"
+            android:shadowDy="1"
+            android:shadowRadius="2"
             android:stateListAnimator="@null"
             android:text="@string/nickname_save"
             android:textAllCaps="false"
             android:textColor="#FFFFFF"
-            android:textSize="16sp"
+            android:textSize="17sp"
             android:textStyle="bold" />
     </LinearLayout>
 </LinearLayout>

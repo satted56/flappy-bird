@@ -6,6 +6,7 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.util.DisplayMetrics;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -44,7 +45,7 @@ final class UpdateDialog {
 
         Typeface face = null;
         try {
-            face = Typeface.createFromAsset(activity.getAssets(), "fonts/Inter-Bold.ttf");
+            face = Typeface.createFromAsset(activity.getAssets(), "fonts/PixelifySans-Bold.ttf");
         } catch (Exception ignored) {
         }
         if (face != null) applyTypeface(card, face);
@@ -70,6 +71,10 @@ final class UpdateDialog {
             listener.onUpdateNow();
         });
         dialog.setOnCancelListener(d -> listener.onLater());
+
+        int sink = dp(activity, 4);
+        installPressSink(laterButton, sink);
+        installPressSink(updateButton, sink);
 
         Window window = dialog.getWindow();
         if (window != null) {
@@ -103,6 +108,23 @@ final class UpdateDialog {
 
     private static int dp(Activity activity, int value) {
         return Math.round(value * activity.getResources().getDisplayMetrics().density);
+    }
+
+    private static void installPressSink(View view, int travelPx) {
+        view.setOnTouchListener((v, event) -> {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    if (v.isEnabled()) v.setTranslationY(travelPx);
+                    break;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    v.setTranslationY(0f);
+                    break;
+                default:
+                    break;
+            }
+            return false;
+        });
     }
 
     private static void applyTypeface(View view, Typeface face) {

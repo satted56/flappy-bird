@@ -11,6 +11,7 @@ import android.text.Editable;
 import android.text.InputFilter;
 import android.text.TextWatcher;
 import android.util.DisplayMetrics;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -72,7 +73,7 @@ final class NicknameDialog {
 
         Typeface face = null;
         try {
-            face = Typeface.createFromAsset(activity.getAssets(), "fonts/Inter-Bold.ttf");
+            face = Typeface.createFromAsset(activity.getAssets(), "fonts/PixelifySans-Bold.ttf");
         } catch (Exception ignored) {
         }
         if (face != null) applyTypeface(card, face);
@@ -126,6 +127,10 @@ final class NicknameDialog {
         });
         cancel.setOnClickListener(v -> dialog.dismiss());
 
+        int sink = dp(activity, 4);
+        installPressSink(cancel, sink);
+        installPressSink(save, sink);
+
         Window window = dialog.getWindow();
         if (window != null) {
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -163,6 +168,23 @@ final class NicknameDialog {
 
     private static int dp(Activity activity, int value) {
         return Math.round(value * activity.getResources().getDisplayMetrics().density);
+    }
+
+    private static void installPressSink(View view, int travelPx) {
+        view.setOnTouchListener((v, event) -> {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    if (v.isEnabled()) v.setTranslationY(travelPx);
+                    break;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    v.setTranslationY(0f);
+                    break;
+                default:
+                    break;
+            }
+            return false;
+        });
     }
 
     private static void applyTypeface(View view, Typeface face) {
