@@ -72,6 +72,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         gameView.resume();
+        UpdateInstaller.onResume(this);
         UpdateChecker.checkForUpdateOnResume(this, gameView);
     }
 

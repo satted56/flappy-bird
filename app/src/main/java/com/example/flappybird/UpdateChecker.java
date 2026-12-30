@@ -160,7 +160,11 @@ final class UpdateChecker {
             @Override
             public void onUpdateNow() {
                 rememberDismissal(activity, release.version);
-                openDownload(activity, release.downloadUrl);
+                if (UpdateInstaller.isApkUrl(release.downloadUrl)) {
+                    UpdateInstaller.downloadAndInstall(activity, release.downloadUrl);
+                } else {
+                    openDownload(activity, release.downloadUrl);
+                }
             }
         });
     }
