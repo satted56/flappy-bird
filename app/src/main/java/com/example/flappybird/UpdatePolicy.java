@@ -5,7 +5,7 @@ final class UpdatePolicy {
     private UpdatePolicy() {
     }
 
-    static final long CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L;      // 6 hours
+    static final long CHECK_INTERVAL_MS = 15L * 60L * 1000L;           // 15 minutes
     static final long DISMISS_INTERVAL_MS = 24L * 60L * 60L * 1000L;  // 24 hours
 
     static boolean shouldCheck(long now, long lastCheck, int lastVersionCode, int currentVersionCode) {

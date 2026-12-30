@@ -1,5 +1,6 @@
 package com.example.flappybird;
 
+import android.app.Activity;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.AssetFileDescriptor;
@@ -92,6 +93,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     private final RectF settingsRect = new RectF();
     private final RectF soundSettingRect = new RectF();
     private final RectF vibrationSettingRect = new RectF();
+    private final RectF settingsCheckRect = new RectF();
     private final RectF settingsCloseRect = new RectF();
     private final RectF toggleTrackRect = new RectF();
     private final Paint settingsBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -297,6 +299,12 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     private void openSettings() {
         if (settingsOpen) return;
         settingsOpen = true;
+    }
+
+    private void checkForUpdatesFromSettings() {
+        settingsOpen = false;
+        if (!(getContext() instanceof Activity)) return;
+        UpdateChecker.checkManually((Activity) getContext(), this);
     }
 
     public boolean closeSettingsIfOpen() {
@@ -520,9 +528,9 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         c.drawRect(0, 0, worldW, WORLD_H, overlayPaint);
 
         float panelW = Math.min(worldW - 36f, 316f);
-        float panelH = 328f;
+        float panelH = 384f;
         float px = (worldW - panelW) / 2f;
-        float py = Math.max(84f, (WORLD_H - panelH) / 2f - 20f);
+        float py = Math.max(66f, (WORLD_H - panelH) / 2f - 20f);
 
         RectF shadow = new RectF(px, py + 6f, px + panelW, py + panelH + 6f);
         c.drawRoundRect(shadow, 24f, 24f, panelShadowPaint);
@@ -535,13 +543,21 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         float rowX = px + 22f;
         float rowW = panelW - 44f;
         float rowH = 62f;
-        float firstY = py + 90f;
+        float firstY = py + 86f;
         soundSettingRect.set(rowX, firstY, rowX + rowW, firstY + rowH);
         vibrationSettingRect.set(rowX, firstY + rowH + 14f, rowX + rowW, firstY + 2 * rowH + 14f);
         drawSettingRow(c, soundSettingRect, "SOUND", soundEnabled);
         drawSettingRow(c, vibrationSettingRect, "VIBRATION", vibrationEnabled);
 
-        settingsCloseRect.set(rowX, py + 246f, rowX + rowW, py + 300f);
+        settingsCheckRect.set(rowX, py + 242f, rowX + rowW, py + 288f);
+        c.drawRoundRect(settingsCheckRect, 14f, 14f, rowPaint);
+        c.drawRoundRect(settingsCheckRect, 14f, 14f, toggleBorderPaint);
+        labelPaint.setTextSize(18f);
+        labelPaint.setTextAlign(Paint.Align.CENTER);
+        c.drawText("CHECK FOR UPDATES", settingsCheckRect.centerX(),
+                settingsCheckRect.centerY() + 6f, labelPaint);
+
+        settingsCloseRect.set(rowX, py + 302f, rowX + rowW, py + 356f);
         togglePaint.setColor(Color.rgb(115, 191, 46));
         c.drawRoundRect(settingsCloseRect, 16f, 16f, togglePaint);
         c.drawRoundRect(settingsCloseRect, 16f, 16f, settingsBorderPaint);
@@ -579,6 +595,8 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             } else if (vibrationSettingRect.contains(wx, wy)) {
                 setVibrationEnabled(!vibrationEnabled);
                 if (vibrationEnabled) vibrate(18);
+            } else if (settingsCheckRect.contains(wx, wy)) {
+                checkForUpdatesFromSettings();
             } else if (settingsCloseRect.contains(wx, wy)) {
                 onSettingsClosed();
             }

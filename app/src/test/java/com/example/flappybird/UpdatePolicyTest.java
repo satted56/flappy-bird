@@ -13,8 +13,9 @@ public class UpdatePolicyTest {
     public void checkIntervalAndVersionCodeRules() {
         long now = 1_000_000_000L;
         assertTrue(UpdatePolicy.shouldCheck(now, 0L, 2, 2));
-        assertFalse(UpdatePolicy.shouldCheck(now, now - HOUR, 2, 2));
-        assertTrue(UpdatePolicy.shouldCheck(now, now - 6 * HOUR, 2, 2));
+        assertFalse(UpdatePolicy.shouldCheck(now, now - 10 * MINUTE, 2, 2));
+        assertTrue(UpdatePolicy.shouldCheck(now, now - 15 * MINUTE, 2, 2));
+        assertTrue(UpdatePolicy.shouldCheck(now, now - HOUR, 2, 2));
         assertTrue(UpdatePolicy.shouldCheck(now, now - HOUR, 1, 2));
         assertTrue(UpdatePolicy.shouldCheck(now, now + HOUR, 2, 2));
     }

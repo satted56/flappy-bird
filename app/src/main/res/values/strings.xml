@@ -9,4 +9,6 @@
     <string name="update_later">Later</string>
     <string name="update_now">Update Now</string>
     <string name="update_open_failed">No browser available to open the download link.</string>
+    <string name="update_up_to_date">Flappy Bird %1$s is up to date.</string>
+    <string name="update_check_failed">Couldn\'t check for updates. Check your connection.</string>
 </resources>

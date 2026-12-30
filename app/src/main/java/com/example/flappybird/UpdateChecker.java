@@ -31,28 +31,45 @@ final class UpdateChecker {
     private static final AtomicBoolean CHECKING = new AtomicBoolean(false);
     private static GitHubReleases.Release pendingRelease;
     private static String pendingCurrentVersion;
+    private static boolean pendingManual;
 
+    /** Cold-start check: always ask GitHub so a freshly published update is found immediately. */
     static void checkForUpdate(Activity activity, GameView gameView) {
+        checkForUpdate(activity, gameView, true, false);
+    }
+
+    /** Foreground resume check, throttled by the update-check interval. */
+    static void checkForUpdateOnResume(Activity activity, GameView gameView) {
+        checkForUpdate(activity, gameView, false, false);
+    }
+
+    /** User-triggered check from Settings; reports up-to-date and failures via Toast. */
+    static void checkManually(Activity activity, GameView gameView) {
+        clearPending();
+        checkForUpdate(activity, gameView, true, true);
+    }
+
+    private static void checkForUpdate(
+            Activity activity,
+            GameView gameView,
+            boolean force,
+            boolean manual) {
         PackageInfo packageInfo = packageInfo(activity);
         if (packageInfo == null) return;
 
-        String currentVersion = currentVersionName(packageInfo);
-        int currentVersionCode = currentVersionCode(packageInfo);
-        SharedPreferences prefs = activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        final String currentVersion = currentVersionName(packageInfo);
+        final int currentVersionCode = currentVersionCode(packageInfo);
+        final SharedPreferences prefs =
+                activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         long now = System.currentTimeMillis();
         long lastCheck = prefs.getLong(KEY_LAST_CHECK, 0L);
         int lastVersionCode = prefs.getInt(KEY_LAST_VERSION_CODE, -1);
 
-        if (!UpdatePolicy.shouldCheck(now, lastCheck, lastVersionCode, currentVersionCode)) {
+        if (!force && !UpdatePolicy.shouldCheck(
+                now, lastCheck, lastVersionCode, currentVersionCode)) {
             return;
         }
         if (!CHECKING.compareAndSet(false, true)) return;
-
-        // Record the attempt immediately so offline devices don't retry on every launch.
-        prefs.edit()
-                .putLong(KEY_LAST_CHECK, now)
-                .putInt(KEY_LAST_VERSION_CODE, currentVersionCode)
-                .apply();
 
         ExecutorService executor = Executors.newSingleThreadExecutor();
         executor.execute(() -> {
@@ -63,9 +80,25 @@ final class UpdateChecker {
                 executor.shutdown();
                 CHECKING.set(false);
             }
-            if (release == null) return;
+            if (release == null) {
+                if (manual) {
+                    activity.runOnUiThread(() -> {
+                        if (!activity.isFinishing() && !activity.isDestroyed()) {
+                            Toast.makeText(activity, R.string.update_check_failed,
+                                    Toast.LENGTH_SHORT).show();
+                        }
+                    });
+                }
+                return;
+            }
+            // Record only successful checks so transient offline/network failures retry later.
+            prefs.edit()
+                    .putLong(KEY_LAST_CHECK, System.currentTimeMillis())
+                    .putInt(KEY_LAST_VERSION_CODE, currentVersionCode)
+                    .apply();
             final GitHubReleases.Release result = release;
-            activity.runOnUiThread(() -> handleRelease(activity, gameView, currentVersion, result));
+            activity.runOnUiThread(
+                    () -> handleRelease(activity, gameView, currentVersion, result, manual));
         });
     }
 
@@ -73,30 +106,32 @@ final class UpdateChecker {
             Activity activity,
             GameView gameView,
             String currentVersion,
-            GitHubReleases.Release release) {
+            GitHubReleases.Release release,
+            boolean manual) {
         if (activity.isFinishing() || activity.isDestroyed()) return;
 
-        SharedPreferences prefs = activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-        String dismissedVersion = prefs.getString(KEY_DISMISSED_VERSION, null);
-        long dismissedAt = prefs.getLong(KEY_DISMISSED_AT, 0L);
-        if (!UpdatePolicy.shouldShowUpdate(
-                currentVersion,
-                release.version,
-                dismissedVersion,
-                dismissedAt,
-                System.currentTimeMillis())) {
-            pendingRelease = null;
-            pendingCurrentVersion = null;
+        if (!shouldShow(activity, currentVersion, release.version, manual)) {
+            if (manual && !UpdateVersion.isNewer(currentVersion, release.version)) {
+                showUpToDateToast(activity, currentVersion);
+            }
+            clearPending();
             return;
         }
         pendingRelease = release;
         pendingCurrentVersion = currentVersion;
+        pendingManual = manual;
         showPendingIfReady(activity, gameView);
     }
 
     /** Called when the game returns to its READY/menu state. */
     static void onGameReady(Activity activity, GameView gameView) {
         showPendingIfReady(activity, gameView);
+    }
+
+    private static void clearPending() {
+        pendingRelease = null;
+        pendingCurrentVersion = null;
+        pendingManual = false;
     }
 
     private static void showPendingIfReady(Activity activity, GameView gameView) {
@@ -106,18 +141,13 @@ final class UpdateChecker {
 
         GitHubReleases.Release release = pendingRelease;
         String currentVersion = pendingCurrentVersion;
-        pendingRelease = null;
-        pendingCurrentVersion = null;
+        boolean manual = pendingManual;
+        clearPending();
 
-        SharedPreferences prefs = activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-        String dismissedVersion = prefs.getString(KEY_DISMISSED_VERSION, null);
-        long dismissedAt = prefs.getLong(KEY_DISMISSED_AT, 0L);
-        if (!UpdatePolicy.shouldShowUpdate(
-                currentVersion,
-                release.version,
-                dismissedVersion,
-                dismissedAt,
-                System.currentTimeMillis())) {
+        if (!shouldShow(activity, currentVersion, release.version, manual)) {
+            if (manual && !UpdateVersion.isNewer(currentVersion, release.version)) {
+                showUpToDateToast(activity, currentVersion);
+            }
             return;
         }
 
@@ -133,6 +163,33 @@ final class UpdateChecker {
                 openDownload(activity, release.downloadUrl);
             }
         });
+    }
+
+    private static boolean shouldShow(
+            Activity activity,
+            String currentVersion,
+            String latestVersion,
+            boolean manual) {
+        if (manual) {
+            // Explicit user request should show the update even if it was previously postponed.
+            return UpdateVersion.isNewer(currentVersion, latestVersion);
+        }
+        SharedPreferences prefs = activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        String dismissedVersion = prefs.getString(KEY_DISMISSED_VERSION, null);
+        long dismissedAt = prefs.getLong(KEY_DISMISSED_AT, 0L);
+        return UpdatePolicy.shouldShowUpdate(
+                currentVersion,
+                latestVersion,
+                dismissedVersion,
+                dismissedAt,
+                System.currentTimeMillis());
+    }
+
+    private static void showUpToDateToast(Activity activity, String currentVersion) {
+        Toast.makeText(
+                activity,
+                activity.getString(R.string.update_up_to_date, currentVersion),
+                Toast.LENGTH_SHORT).show();
     }
 
     private static void rememberDismissal(Activity activity, String version) {

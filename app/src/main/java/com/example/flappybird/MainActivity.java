@@ -38,6 +38,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         gameView.resume();
+        UpdateChecker.checkForUpdateOnResume(this, gameView);
     }
 
     @Override
