@@ -42,6 +42,8 @@ final class Leaderboard {
         void onResult(T result);
     }
 
+    enum NameResult { OK, TAKEN, ERROR }
+
     static final class Entry {
         final String name;
         final int score;
@@ -87,6 +89,42 @@ final class Leaderboard {
         });
     }
 
+    static void claimName(String playerId, String name, Callback<NameResult> callback) {
+        if (playerId == null || name == null) {
+            deliver(callback, NameResult.ERROR);
+            return;
+        }
+        final String trimmedName = name.trim();
+        if (trimmedName.isEmpty() || trimmedName.length() > MAX_NAME_LENGTH) {
+            deliver(callback, NameResult.ERROR);
+            return;
+        }
+
+        final JSONObject body = new JSONObject();
+        try {
+            body.put("p_id", playerId);
+            body.put("p_name", trimmedName);
+        } catch (Exception e) {
+            deliver(callback, NameResult.ERROR);
+            return;
+        }
+
+        final String url = SUPABASE_URL + "/rest/v1/rpc/claim_name";
+        EXECUTOR.execute(() -> {
+            StringBuilder errorBody = new StringBuilder();
+            String response = post(url, body, errorBody);
+            NameResult result;
+            if (response != null) {
+                result = NameResult.OK;
+            } else if (errorBody.indexOf("name_taken") >= 0) {
+                result = NameResult.TAKEN;
+            } else {
+                result = NameResult.ERROR;
+            }
+            deliver(callback, result);
+        });
+    }
+
     static void topScores(int mode, Callback<List<Entry>> callback) {
         if (mode < 0 || mode > 2) {
             deliver(callback, null);
@@ -108,6 +146,10 @@ final class Leaderboard {
     }
 
     private static String post(String url, JSONObject body) {
+        return post(url, body, null);
+    }
+
+    private static String post(String url, JSONObject body, StringBuilder errorBody) {
         HttpURLConnection connection = null;
         try {
             byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
@@ -129,7 +171,24 @@ final class Leaderboard {
             }
 
             int status = connection.getResponseCode();
-            if (status < 200 || status >= 300) return null;
+            if (status < 200 || status >= 300) {
+                if (errorBody != null) {
+                    InputStream err = connection.getErrorStream();
+                    if (err != null) {
+                        try (BufferedReader reader = new BufferedReader(
+                                new InputStreamReader(err, StandardCharsets.UTF_8))) {
+                            char[] buffer = new char[1024];
+                            int read, total = 0;
+                            while ((read = reader.read(buffer)) != -1 && total < 8192) {
+                                errorBody.append(buffer, 0, read);
+                                total += read;
+                            }
+                        } catch (Exception ignored) {
+                        }
+                    }
+                }
+                return null;
+            }
 
             StringBuilder response = new StringBuilder();
             try (InputStream stream = connection.getInputStream();

@@ -26,8 +26,12 @@ import java.io.InputStream;
 
 /** Themed dialog for choosing or editing the leaderboard nickname. */
 final class NicknameDialog {
+    interface ResultCallback {
+        void onResult(Leaderboard.NameResult result);
+    }
+
     interface Listener {
-        void onNicknameSaved(String name);
+        void onNicknameSaved(String name, ResultCallback callback);
     }
 
     private NicknameDialog() {
@@ -95,8 +99,22 @@ final class NicknameDialog {
                 input.requestFocus();
                 return;
             }
-            listener.onNicknameSaved(name);
-            dialog.dismiss();
+            save.setEnabled(false);
+            cancel.setEnabled(false);
+            listener.onNicknameSaved(name, result -> save.post(() -> {
+                if (!dialog.isShowing()) return;
+                save.setEnabled(true);
+                cancel.setEnabled(true);
+                if (result == Leaderboard.NameResult.OK) {
+                    dialog.dismiss();
+                } else {
+                    error.setText(result == Leaderboard.NameResult.TAKEN
+                            ? R.string.nickname_name_taken
+                            : R.string.nickname_save_failed);
+                    error.setVisibility(View.VISIBLE);
+                    input.requestFocus();
+                }
+            }));
         };
         save.setOnClickListener(saveClick);
         input.setOnEditorActionListener((v, actionId, event) -> {

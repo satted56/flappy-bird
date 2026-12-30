@@ -29,4 +29,6 @@
     <string name="nickname_error">Name must be 1-16 characters.</string>
     <string name="nickname_save">Save</string>
     <string name="nickname_cancel">Cancel</string>
+    <string name="nickname_name_taken">That name is already linked to another device.</string>
+    <string name="nickname_save_failed">Couldn\'t save that name. Check your connection and try again.</string>
 </resources>

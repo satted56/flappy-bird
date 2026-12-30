@@ -17,12 +17,14 @@ import android.media.SoundPool;
 import android.os.Build;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
+import android.provider.Settings;
 import android.view.MotionEvent;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Iterator;
@@ -166,6 +168,16 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         holder = getHolder();
         holder.addCallback(this);
         prefs = context.getSharedPreferences("flappy", Context.MODE_PRIVATE);
+        if (!readBoolean("leaderboard_reset_v2", false)) {
+            prefs.edit()
+                    .remove(KEY_NICKNAME)
+                    .remove(KEY_PLAYER_ID)
+                    .remove("best0")
+                    .remove("best1")
+                    .remove("best2")
+                    .putBoolean("leaderboard_reset_v2", true)
+                    .apply();
+        }
         playerId = ensurePlayerId();
         nickname = readString(KEY_NICKNAME, null);
         if (nickname != null) {
@@ -355,7 +367,18 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     private String ensurePlayerId() {
         String id = readString(KEY_PLAYER_ID, null);
         if (id == null || id.trim().isEmpty()) {
-            id = UUID.randomUUID().toString();
+            String androidId = null;
+            try {
+                androidId = Settings.Secure.getString(getContext().getContentResolver(),
+                        Settings.Secure.ANDROID_ID);
+            } catch (Exception ignored) {
+            }
+            if (androidId != null && !androidId.trim().isEmpty()) {
+                id = UUID.nameUUIDFromBytes(("flappybird:" + androidId)
+                        .getBytes(StandardCharsets.UTF_8)).toString();
+            } else {
+                id = UUID.randomUUID().toString();
+            }
             prefs.edit().putString(KEY_PLAYER_ID, id).apply();
         }
         return id;
@@ -396,13 +419,20 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         return nickname;
     }
 
-    public void setNickname(String name) {
-        if (name == null) return;
-        String trimmed = name.trim();
-        if (trimmed.isEmpty() || trimmed.length() > Leaderboard.MAX_NAME_LENGTH) return;
-        nickname = trimmed;
-        prefs.edit().putString(KEY_NICKNAME, trimmed).apply();
-        resubmitSavedBests();
+    public void claimNickname(String name, Leaderboard.Callback<Leaderboard.NameResult> callback) {
+        String trimmed = name == null ? "" : name.trim();
+        if (trimmed.isEmpty() || trimmed.length() > Leaderboard.MAX_NAME_LENGTH) {
+            if (callback != null) callback.onResult(Leaderboard.NameResult.ERROR);
+            return;
+        }
+        Leaderboard.claimName(playerId, trimmed, result -> {
+            if (result == Leaderboard.NameResult.OK) {
+                nickname = trimmed;
+                prefs.edit().putString(KEY_NICKNAME, trimmed).apply();
+                resubmitSavedBests();
+            }
+            if (callback != null) callback.onResult(result);
+        });
     }
 
     /** Re-sends the stored personal best for every difficulty on startup. */

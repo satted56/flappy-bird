@@ -43,7 +43,8 @@ public class MainActivity extends Activity {
     private void showNicknameDialog() {
         if (isFinishing() || isDestroyed()) return;
         boolean firstUse = !gameView.hasNickname();
-        NicknameDialog.show(this, gameView.getNickname(), firstUse, gameView::setNickname);
+        NicknameDialog.show(this, gameView.getNickname(), firstUse,
+                (name, callback) -> gameView.claimNickname(name, callback::onResult));
     }
 
     @Override
