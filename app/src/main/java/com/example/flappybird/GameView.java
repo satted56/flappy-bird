@@ -2,6 +2,7 @@ package com.example.flappybird;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.res.AssetFileDescriptor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
@@ -10,6 +11,11 @@ import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Typeface;
+import android.media.AudioAttributes;
+import android.media.SoundPool;
+import android.os.Build;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.view.MotionEvent;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
@@ -26,20 +32,28 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     // ---- World / tuning ----
     private static final float WORLD_H = 768f;
     private static final float GROUND_Y = 600f;          // top of ground strip
-    private static final float SPEED = 190f;             // scroll speed (units/sec)
-    private static final float GRAVITY = 1900f;
-    private static final float FLAP_VELOCITY = -590f;
     private static final float MAX_FALL = 900f;
-    private static final float PIPE_GAP = 215f;
-    private static final float PIPE_SPACING = 310f;
     private static final float PIPE_SCALE = 1.2f;
     private static final float BIRD_SCALE = 1.25f;
     private static final float BIRD_X = 120f;
+
+    // ---- Difficulty (set by setDifficulty) ----
+    private static final String[] DIFF_NAMES = {"EASY", "NORMAL", "HARD"};
+    private int diff = 1;
+    private float SPEED = 190f;          // scroll speed (units/sec)
+    private float GRAVITY = 1900f;
+    private float FLAP_VELOCITY = -590f;
+    private float PIPE_GAP = 215f;
+    private float PIPE_SPACING = 310f;
+    private float PIPE_BOB = 0f;         // vertical pipe movement amplitude
+    private float PIPE_BOB_SPEED = 2f;   // radians/sec
+    private final RectF[] diffRects = {new RectF(), new RectF(), new RectF()};
 
     private enum State { READY, PLAYING, DEAD }
 
     private static class Pipe {
         float x, gapY;      // gapY = centre of the gap
+        float baseY, phase;
         boolean scored;
     }
 
@@ -69,6 +83,11 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     private final SharedPreferences prefs;
     private final RectF restartRect = new RectF();
 
+    // ---- Audio / haptics ----
+    private SoundPool sounds;
+    private int sFlap, sPoint, sHit, sDie;
+    private Vibrator vibrator;
+
     public interface GameStateListener {
         void onReady();
     }
@@ -80,14 +99,20 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         holder = getHolder();
         holder.addCallback(this);
         prefs = context.getSharedPreferences("flappy", Context.MODE_PRIVATE);
-        best = prefs.getInt("best", 0);
+        setDifficulty(prefs.getInt("diff", 1), false);
 
         spritePaint.setFilterBitmap(false);
         spritePaint.setAntiAlias(false);
 
         textPaint.setColor(Color.WHITE);
         textPaint.setTextAlign(Paint.Align.CENTER);
-        textPaint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
+        Typeface face;
+        try {
+            face = Typeface.createFromAsset(context.getAssets(), "fonts/Inter-Bold.ttf");
+        } catch (Exception e) {
+            face = Typeface.create(Typeface.DEFAULT, Typeface.BOLD);
+        }
+        textPaint.setTypeface(face);
         textPaint.setAntiAlias(true);
         strokePaint.set(textPaint);
         strokePaint.setStyle(Paint.Style.STROKE);
@@ -97,7 +122,62 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         flashPaint.setColor(Color.WHITE);
 
         loadAssets();
+        initAudio(context);
         resetGame();
+    }
+
+    private void initAudio(Context context) {
+        AudioAttributes attrs = new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_GAME)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build();
+        sounds = new SoundPool.Builder().setMaxStreams(4).setAudioAttributes(attrs).build();
+        sFlap = loadSound("flap.wav");
+        sPoint = loadSound("point.wav");
+        sHit = loadSound("hit.wav");
+        sDie = loadSound("die.wav");
+        vibrator = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
+    }
+
+    private int loadSound(String name) {
+        try (AssetFileDescriptor afd = getContext().getAssets().openFd(name)) {
+            return sounds.load(afd, 1);
+        } catch (IOException e) {
+            return 0;
+        }
+    }
+
+    private void play(int id) {
+        if (sounds != null && id != 0) sounds.play(id, 1f, 1f, 1, 0, 1f);
+    }
+
+    private void vibrate(long ms) {
+        if (vibrator == null || !vibrator.hasVibrator()) return;
+        if (Build.VERSION.SDK_INT >= 26) {
+            vibrator.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE));
+        } else {
+            vibrator.vibrate(ms);
+        }
+    }
+
+    private void setDifficulty(int d, boolean save) {
+        diff = d;
+        switch (d) {
+            case 0: // EASY: slower, wide gaps, gentle gravity
+                SPEED = 160f; GRAVITY = 1700f; FLAP_VELOCITY = -570f;
+                PIPE_GAP = 250f; PIPE_SPACING = 330f; PIPE_BOB = 0f;
+                break;
+            case 2: // HARD: fast, tight gaps, heavier bird, moving pipes
+                SPEED = 235f; GRAVITY = 2100f; FLAP_VELOCITY = -610f;
+                PIPE_GAP = 185f; PIPE_SPACING = 285f; PIPE_BOB = 40f;
+                break;
+            default: // NORMAL
+                SPEED = 190f; GRAVITY = 1900f; FLAP_VELOCITY = -590f;
+                PIPE_GAP = 215f; PIPE_SPACING = 310f; PIPE_BOB = 0f;
+                break;
+        }
+        best = prefs.getInt("best" + d, 0);
+        if (save) prefs.edit().putInt("diff", d).apply();
     }
 
     private Bitmap load(String name) {
@@ -147,13 +227,17 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     private void spawnPipe(float x) {
         Pipe p = new Pipe();
         p.x = x;
-        float margin = 120f;
-        p.gapY = margin + PIPE_GAP / 2f + rng.nextFloat() * (GROUND_Y - 2 * margin - PIPE_GAP);
+        float margin = 110f + PIPE_BOB;
+        p.baseY = margin + PIPE_GAP / 2f + rng.nextFloat() * (GROUND_Y - 2 * margin - PIPE_GAP);
+        p.phase = rng.nextFloat() * 6.28f;
+        p.gapY = p.baseY;
         pipes.add(p);
     }
 
     private void flap() {
         birdVY = FLAP_VELOCITY;
+        play(sFlap);
+        vibrate(12);
     }
 
     private float pipeW() { return pipeBottom.getWidth() * PIPE_SCALE; }
@@ -180,7 +264,10 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
                 if (birdY < 0) { birdY = 0; birdVY = 0; }
 
                 // move pipes
-                for (Pipe p : pipes) p.x -= SPEED * dt;
+                for (Pipe p : pipes) {
+                    p.x -= SPEED * dt;
+                    if (PIPE_BOB > 0) p.gapY = p.baseY + PIPE_BOB * (float) Math.sin(animTime * PIPE_BOB_SPEED + p.phase);
+                }
                 Iterator<Pipe> it = pipes.iterator();
                 while (it.hasNext()) if (it.next().x + pipeW() < -10) it.remove();
                 float last = pipes.isEmpty() ? worldW : pipes.get(pipes.size() - 1).x;
@@ -197,6 +284,8 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
                     if (!p.scored && p.x + pipeW() < BIRD_X - bw / 2) {
                         p.scored = true;
                         score++;
+                        play(sPoint);
+                        vibrate(25);
                     }
                     RectF top = new RectF(p.x, p.gapY - PIPE_GAP / 2 - pipeH(), p.x + pipeW(), p.gapY - PIPE_GAP / 2);
                     RectF bottom = new RectF(p.x, p.gapY + PIPE_GAP / 2, p.x + pipeW(), p.gapY + PIPE_GAP / 2 + pipeH());
@@ -219,14 +308,23 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         }
     }
 
+    private void sDieDelayed() {
+        postDelayed(new Runnable() {
+            @Override public void run() { play(sDie); }
+        }, 180);
+    }
+
     private void die() {
         state = State.DEAD;
+        play(sHit);
+        sDieDelayed();
+        vibrate(180);
         flash = 1f;
         deadTime = 0;
         birdVY = Math.max(birdVY, 0);
         if (score > best) {
             best = score;
-            prefs.edit().putInt("best", best).apply();
+            prefs.edit().putInt("best" + diff, best).apply();
         }
     }
 
@@ -272,16 +370,36 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
 
         // HUD
         if (state == State.READY) {
-            drawText(c, "FLAPPY BIRD", worldW / 2, 190, 64);
-            drawText(c, "Tap to start", worldW / 2, 470, 40);
+            drawText(c, "FLAPPY BIRD", worldW / 2, 190, 44);
+            drawText(c, "Tap to start", worldW / 2, 420, 40);
+            drawText(c, "Best  " + best, worldW / 2, 475, 32);
+
+            // difficulty selector
+            float bw = Math.min(100f, (worldW - 40f) / 3f - 8f), bh = 52f, gap = 8f;
+            float startX = worldW / 2 - (3 * bw + 2 * gap) / 2;
+            for (int i = 0; i < 3; i++) {
+                diffRects[i].set(startX + i * (bw + gap), 500, startX + i * (bw + gap) + bw, 500 + bh);
+                boolean sel = i == diff;
+                int[] cols = {Color.rgb(115, 191, 46), Color.rgb(236, 154, 36), Color.rgb(214, 62, 38)};
+                Paint fill = new Paint();
+                fill.setColor(sel ? cols[i] : Color.argb(150, 84, 56, 71));
+                c.drawRoundRect(diffRects[i], 10, 10, fill);
+                Paint edge = new Paint();
+                edge.setStyle(Paint.Style.STROKE);
+                edge.setStrokeWidth(sel ? 5 : 2);
+                edge.setColor(sel ? Color.WHITE : Color.rgb(84, 56, 71));
+                c.drawRoundRect(diffRects[i], 10, 10, edge);
+                drawText(c, DIFF_NAMES[i], diffRects[i].centerX(), diffRects[i].centerY() + 8, 20);
+            }
         } else {
             drawText(c, String.valueOf(score), worldW / 2, 140, 84);
         }
 
         if (state == State.DEAD && deadTime > 0.4f) {
-            drawText(c, "GAME OVER", worldW / 2, 250, 64);
-            drawText(c, "Score  " + score, worldW / 2, 340, 44);
-            drawText(c, "Best  " + best, worldW / 2, 395, 44);
+            drawText(c, "GAME OVER", worldW / 2, 250, 48);
+            drawText(c, DIFF_NAMES[diff], worldW / 2, 300, 28);
+            drawText(c, "Score  " + score, worldW / 2, 350, 44);
+            drawText(c, "Best  " + best, worldW / 2, 402, 44);
             float rw = restart.getWidth() * 1.6f, rh = restart.getHeight() * 1.6f;
             restartRect.set(worldW / 2 - rw / 2, 450, worldW / 2 + rw / 2, 450 + rh);
             c.drawBitmap(restart, null, restartRect, spritePaint);
@@ -301,6 +419,12 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         float wx = e.getX() / scale, wy = e.getY() / scale;
         switch (state) {
             case READY:
+                for (int i = 0; i < 3; i++) {
+                    if (diffRects[i].contains(wx, wy)) {
+                        if (i != diff) setDifficulty(i, true);
+                        return true;
+                    }
+                }
                 state = State.PLAYING;
                 flap();
                 break;
@@ -360,4 +484,10 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
 
     @Override
     public void surfaceDestroyed(SurfaceHolder h) { pause(); }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        if (sounds != null) { sounds.release(); sounds = null; }
+    }
 }
