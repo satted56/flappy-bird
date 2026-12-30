@@ -9,4 +9,12 @@
     <string name="update_later">Later</string>
     <string name="update_now">Update Now</string>
     <string name="update_open_failed">No browser available to open the download link.</string>
+    <string name="settings_badge">PREFERENCES</string>
+    <string name="settings_title">Settings</string>
+    <string name="settings_subtitle">Choose how Flappy Bird sounds and feels.</string>
+    <string name="settings_sound">Sound</string>
+    <string name="settings_sound_desc">Flap, score and game-over effects</string>
+    <string name="settings_vibration">Vibration</string>
+    <string name="settings_vibration_desc">Haptic feedback while playing</string>
+    <string name="settings_done">Done</string>
 </resources>

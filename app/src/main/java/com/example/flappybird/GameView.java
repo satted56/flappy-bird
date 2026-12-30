@@ -1,5 +1,6 @@
 package com.example.flappybird;
 
+import android.app.Activity;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.AssetFileDescriptor;
@@ -83,6 +84,17 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     private final SharedPreferences prefs;
     private final RectF restartRect = new RectF();
 
+    // ---- Settings ----
+    private static final String KEY_SOUND = "sound_enabled";
+    private static final String KEY_VIBRATION = "vibration_enabled";
+    private volatile boolean soundEnabled;
+    private volatile boolean vibrationEnabled;
+    private volatile boolean settingsOpen;
+    private final RectF settingsRect = new RectF();
+    private final Paint settingsBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint settingsIconPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint settingsKnobPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
     // ---- Audio / haptics ----
     private SoundPool sounds;
     private int sFlap, sPoint, sHit, sDie;
@@ -99,7 +111,17 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         holder = getHolder();
         holder.addCallback(this);
         prefs = context.getSharedPreferences("flappy", Context.MODE_PRIVATE);
+        soundEnabled = prefs.getBoolean(KEY_SOUND, true);
+        vibrationEnabled = prefs.getBoolean(KEY_VIBRATION, true);
         setDifficulty(prefs.getInt("diff", 1), false);
+
+        settingsBgPaint.setColor(Color.argb(155, 40, 56, 71));
+        settingsIconPaint.setColor(Color.WHITE);
+        settingsIconPaint.setStyle(Paint.Style.STROKE);
+        settingsIconPaint.setStrokeWidth(2.6f);
+        settingsIconPaint.setStrokeCap(Paint.Cap.ROUND);
+        settingsKnobPaint.setColor(Color.WHITE);
+        settingsKnobPaint.setStyle(Paint.Style.FILL);
 
         spritePaint.setFilterBitmap(false);
         spritePaint.setAntiAlias(false);
@@ -148,10 +170,12 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     }
 
     private void play(int id) {
+        if (!soundEnabled) return;
         if (sounds != null && id != 0) sounds.play(id, 1f, 1f, 1, 0, 1f);
     }
 
     private void vibrate(long ms) {
+        if (!vibrationEnabled) return;
         if (vibrator == null || !vibrator.hasVibrator()) return;
         if (Build.VERSION.SDK_INT >= 26) {
             vibrator.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE));
@@ -221,7 +245,37 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     }
 
     public boolean isReady() {
-        return state == State.READY;
+        return state == State.READY && !settingsOpen;
+    }
+
+    public boolean isSoundEnabled() {
+        return soundEnabled;
+    }
+
+    public boolean isVibrationEnabled() {
+        return vibrationEnabled;
+    }
+
+    public void setSoundEnabled(boolean enabled) {
+        soundEnabled = enabled;
+        prefs.edit().putBoolean(KEY_SOUND, enabled).apply();
+    }
+
+    public void setVibrationEnabled(boolean enabled) {
+        vibrationEnabled = enabled;
+        prefs.edit().putBoolean(KEY_VIBRATION, enabled).apply();
+    }
+
+    private void openSettings() {
+        if (settingsOpen) return;
+        if (!(getContext() instanceof Activity)) return;
+        settingsOpen = true;
+        SettingsDialog.show((Activity) getContext(), this);
+    }
+
+    void onSettingsClosed() {
+        settingsOpen = false;
+        if (stateListener != null) stateListener.onReady();
     }
 
     private void spawnPipe(float x) {
@@ -244,6 +298,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     private float pipeH() { return pipeBottom.getHeight() * PIPE_SCALE; }
 
     private void update(float dt) {
+        if (settingsOpen) return;
         animTime += dt;
         if (flash > 0) flash = Math.max(0, flash - dt * 3f);
 
@@ -405,6 +460,21 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             c.drawBitmap(restart, null, restartRect, spritePaint);
         }
 
+        // Settings button (top-right)
+        float ss = 44f, sm = 20f;
+        settingsRect.set(worldW - sm - ss, sm, worldW - sm, sm + ss);
+        c.drawRoundRect(settingsRect, 12f, 12f, settingsBgPaint);
+        float left = settingsRect.left + 11f;
+        float right = settingsRect.right - 11f;
+        float cy = settingsRect.centerY();
+        float span = right - left;
+        for (int i = -1; i <= 1; i++) {
+            float y = cy + i * 8.5f;
+            c.drawLine(left, y, right, y, settingsIconPaint);
+            float kx = i == -1 ? left + span * 0.68f : i == 0 ? left + span * 0.34f : left + span * 0.54f;
+            c.drawCircle(kx, y, 3.2f, settingsKnobPaint);
+        }
+
         if (flash > 0) {
             flashPaint.setAlpha((int) (flash * 200));
             c.drawRect(0, 0, worldW, WORLD_H, flashPaint);
@@ -416,7 +486,12 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     @Override
     public boolean onTouchEvent(MotionEvent e) {
         if (e.getActionMasked() != MotionEvent.ACTION_DOWN) return true;
+        if (settingsOpen) return true;
         float wx = e.getX() / scale, wy = e.getY() / scale;
+        if (settingsRect.contains(wx, wy)) {
+            openSettings();
+            return true;
+        }
         switch (state) {
             case READY:
                 for (int i = 0; i < 3; i++) {
