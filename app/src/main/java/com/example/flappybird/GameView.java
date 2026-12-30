@@ -1,6 +1,5 @@
 package com.example.flappybird;
 
-import android.app.Activity;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.AssetFileDescriptor;
@@ -91,9 +90,22 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     private volatile boolean vibrationEnabled;
     private volatile boolean settingsOpen;
     private final RectF settingsRect = new RectF();
+    private final RectF soundSettingRect = new RectF();
+    private final RectF vibrationSettingRect = new RectF();
+    private final RectF settingsCloseRect = new RectF();
+    private final RectF toggleTrackRect = new RectF();
     private final Paint settingsBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint settingsBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint settingsIconPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint settingsKnobPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint overlayPaint = new Paint();
+    private final Paint panelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint panelStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint panelShadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint rowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint togglePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint toggleBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     // ---- Audio / haptics ----
     private SoundPool sounds;
@@ -115,7 +127,10 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         vibrationEnabled = prefs.getBoolean(KEY_VIBRATION, true);
         setDifficulty(prefs.getInt("diff", 1), false);
 
-        settingsBgPaint.setColor(Color.argb(155, 40, 56, 71));
+        settingsBgPaint.setColor(Color.argb(175, 84, 56, 71));
+        settingsBorderPaint.setColor(Color.argb(230, 255, 255, 255));
+        settingsBorderPaint.setStyle(Paint.Style.STROKE);
+        settingsBorderPaint.setStrokeWidth(2.5f);
         settingsIconPaint.setColor(Color.WHITE);
         settingsIconPaint.setStyle(Paint.Style.STROKE);
         settingsIconPaint.setStrokeWidth(2.6f);
@@ -136,6 +151,19 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         }
         textPaint.setTypeface(face);
         textPaint.setAntiAlias(true);
+        labelPaint.setColor(Color.rgb(84, 56, 71));
+        labelPaint.setTypeface(face);
+        overlayPaint.setColor(Color.argb(170, 18, 28, 38));
+        panelPaint.setColor(Color.rgb(255, 248, 232));
+        panelStrokePaint.setColor(Color.rgb(84, 56, 71));
+        panelStrokePaint.setStyle(Paint.Style.STROKE);
+        panelStrokePaint.setStrokeWidth(5f);
+        panelShadowPaint.setColor(Color.argb(75, 0, 0, 0));
+        rowPaint.setColor(Color.rgb(240, 246, 250));
+        togglePaint.setStyle(Paint.Style.FILL);
+        toggleBorderPaint.setColor(Color.rgb(84, 56, 71));
+        toggleBorderPaint.setStyle(Paint.Style.STROKE);
+        toggleBorderPaint.setStrokeWidth(2.5f);
         strokePaint.set(textPaint);
         strokePaint.setStyle(Paint.Style.STROKE);
         strokePaint.setColor(Color.rgb(84, 56, 71));
@@ -268,12 +296,16 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
 
     private void openSettings() {
         if (settingsOpen) return;
-        if (!(getContext() instanceof Activity)) return;
         settingsOpen = true;
-        SettingsDialog.show((Activity) getContext(), this);
     }
 
-    void onSettingsClosed() {
+    public boolean closeSettingsIfOpen() {
+        if (!settingsOpen) return false;
+        onSettingsClosed();
+        return true;
+    }
+
+    private void onSettingsClosed() {
         settingsOpen = false;
         if (stateListener != null) stateListener.onReady();
     }
@@ -464,6 +496,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         float ss = 44f, sm = 20f;
         settingsRect.set(worldW - sm - ss, sm, worldW - sm, sm + ss);
         c.drawRoundRect(settingsRect, 12f, 12f, settingsBgPaint);
+        c.drawRoundRect(settingsRect, 12f, 12f, settingsBorderPaint);
         float left = settingsRect.left + 11f;
         float right = settingsRect.right - 11f;
         float cy = settingsRect.centerY();
@@ -479,15 +512,78 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             flashPaint.setAlpha((int) (flash * 200));
             c.drawRect(0, 0, worldW, WORLD_H, flashPaint);
         }
+        if (settingsOpen) drawSettingsOverlay(c);
         c.restore();
+    }
+
+    private void drawSettingsOverlay(Canvas c) {
+        c.drawRect(0, 0, worldW, WORLD_H, overlayPaint);
+
+        float panelW = Math.min(worldW - 36f, 316f);
+        float panelH = 328f;
+        float px = (worldW - panelW) / 2f;
+        float py = Math.max(84f, (WORLD_H - panelH) / 2f - 20f);
+
+        RectF shadow = new RectF(px, py + 6f, px + panelW, py + panelH + 6f);
+        c.drawRoundRect(shadow, 24f, 24f, panelShadowPaint);
+        RectF panel = new RectF(px, py, px + panelW, py + panelH);
+        c.drawRoundRect(panel, 24f, 24f, panelPaint);
+        c.drawRoundRect(panel, 24f, 24f, panelStrokePaint);
+
+        drawText(c, "SETTINGS", worldW / 2f, py + 60f, 34f);
+
+        float rowX = px + 22f;
+        float rowW = panelW - 44f;
+        float rowH = 62f;
+        float firstY = py + 90f;
+        soundSettingRect.set(rowX, firstY, rowX + rowW, firstY + rowH);
+        vibrationSettingRect.set(rowX, firstY + rowH + 14f, rowX + rowW, firstY + 2 * rowH + 14f);
+        drawSettingRow(c, soundSettingRect, "SOUND", soundEnabled);
+        drawSettingRow(c, vibrationSettingRect, "VIBRATION", vibrationEnabled);
+
+        settingsCloseRect.set(rowX, py + 246f, rowX + rowW, py + 300f);
+        togglePaint.setColor(Color.rgb(115, 191, 46));
+        c.drawRoundRect(settingsCloseRect, 16f, 16f, togglePaint);
+        c.drawRoundRect(settingsCloseRect, 16f, 16f, settingsBorderPaint);
+        drawText(c, "DONE", settingsCloseRect.centerX(), settingsCloseRect.centerY() + 9f, 24f);
+    }
+
+    private void drawSettingRow(Canvas c, RectF rect, String label, boolean enabled) {
+        c.drawRoundRect(rect, 16f, 16f, rowPaint);
+        labelPaint.setTextSize(22f);
+        labelPaint.setTextAlign(Paint.Align.LEFT);
+        c.drawText(label, rect.left + 18f, rect.centerY() + 8f, labelPaint);
+
+        float tw = 78f, th = 36f;
+        float tx = rect.right - 16f - tw;
+        float ty = rect.centerY() - th / 2f;
+        toggleTrackRect.set(tx, ty, tx + tw, ty + th);
+        togglePaint.setColor(enabled ? Color.rgb(115, 191, 46) : Color.rgb(155, 143, 150));
+        c.drawRoundRect(toggleTrackRect, th / 2f, th / 2f, togglePaint);
+        c.drawRoundRect(toggleTrackRect, th / 2f, th / 2f, toggleBorderPaint);
+
+        float kx = enabled ? tx + tw - th / 2f : tx + th / 2f;
+        c.drawCircle(kx, rect.centerY(), 13f, settingsKnobPaint);
+        c.drawCircle(kx, rect.centerY(), 13f, toggleBorderPaint);
     }
 
     // ---- Input ----
     @Override
     public boolean onTouchEvent(MotionEvent e) {
         if (e.getActionMasked() != MotionEvent.ACTION_DOWN) return true;
-        if (settingsOpen) return true;
         float wx = e.getX() / scale, wy = e.getY() / scale;
+        if (settingsOpen) {
+            if (soundSettingRect.contains(wx, wy)) {
+                setSoundEnabled(!soundEnabled);
+                if (soundEnabled) play(sFlap);
+            } else if (vibrationSettingRect.contains(wx, wy)) {
+                setVibrationEnabled(!vibrationEnabled);
+                if (vibrationEnabled) vibrate(18);
+            } else if (settingsCloseRect.contains(wx, wy)) {
+                onSettingsClosed();
+            }
+            return true;
+        }
         if (settingsRect.contains(wx, wy)) {
             openSettings();
             return true;

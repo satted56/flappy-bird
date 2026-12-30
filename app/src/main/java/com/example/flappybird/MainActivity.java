@@ -45,4 +45,10 @@ public class MainActivity extends Activity {
         super.onPause();
         gameView.pause();
     }
+
+    @Override
+    public void onBackPressed() {
+        if (gameView != null && gameView.closeSettingsIfOpen()) return;
+        super.onBackPressed();
+    }
 }
