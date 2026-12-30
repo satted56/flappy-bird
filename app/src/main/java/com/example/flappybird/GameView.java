@@ -66,6 +66,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     private SurfaceHolder holder;
 
     private Bitmap bg, ground, pipeBottom, pipeTop, restart;
+    private Bitmap bgNight, groundNight, pipeBottomNight, pipeTopNight;
     private final Bitmap[] bird = new Bitmap[3];
     private final int[] wingSeq = {0, 1, 2, 1};
 
@@ -96,12 +97,15 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     // ---- Settings ----
     private static final String KEY_SOUND = "sound_enabled";
     private static final String KEY_VIBRATION = "vibration_enabled";
+    private static final String KEY_NIGHT = "night_mode";
     private volatile boolean soundEnabled;
     private volatile boolean vibrationEnabled;
+    private volatile boolean nightMode;
     private volatile boolean settingsOpen;
     private final RectF settingsRect = new RectF();
     private final RectF soundSettingRect = new RectF();
     private final RectF vibrationSettingRect = new RectF();
+    private final RectF nightSettingRect = new RectF();
     private final RectF nicknameSettingRect = new RectF();
     private final RectF settingsCheckRect = new RectF();
     private final RectF settingsCloseRect = new RectF();
@@ -163,16 +167,17 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         holder.addCallback(this);
         prefs = context.getSharedPreferences("flappy", Context.MODE_PRIVATE);
         playerId = ensurePlayerId();
-        nickname = prefs.getString(KEY_NICKNAME, null);
+        nickname = readString(KEY_NICKNAME, null);
         if (nickname != null) {
             nickname = nickname.trim();
             if (nickname.isEmpty() || nickname.length() > Leaderboard.MAX_NAME_LENGTH) {
                 nickname = null;
             }
         }
-        soundEnabled = prefs.getBoolean(KEY_SOUND, true);
-        vibrationEnabled = prefs.getBoolean(KEY_VIBRATION, true);
-        setDifficulty(prefs.getInt("diff", 1), false);
+        soundEnabled = readBoolean(KEY_SOUND, true);
+        vibrationEnabled = readBoolean(KEY_VIBRATION, true);
+        nightMode = readBoolean(KEY_NIGHT, false);
+        setDifficulty(readInt("diff", 1), false);
 
         settingsBgPaint.setColor(Color.argb(175, 84, 56, 71));
         settingsBorderPaint.setColor(Color.argb(230, 255, 255, 255));
@@ -275,7 +280,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
                 PIPE_GAP = 215f; PIPE_SPACING = 310f; PIPE_BOB = 0f;
                 break;
         }
-        best = prefs.getInt("best" + d, 0);
+        best = readInt("best" + d, 0);
         if (save) prefs.edit().putInt("diff", d).apply();
     }
 
@@ -300,7 +305,27 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         Matrix flip = new Matrix();
         flip.preScale(1, -1);
         pipeTop = Bitmap.createBitmap(pipeBottom, 0, 0, pipeBottom.getWidth(), pipeBottom.getHeight(), flip, false);
+
+        try {
+            bgNight = load("bg_night.png");
+            groundNight = load("ground_night.png");
+            pipeBottomNight = load("pipe_night.png");
+            Matrix flipNight = new Matrix();
+            flipNight.preScale(1, -1);
+            pipeTopNight = Bitmap.createBitmap(pipeBottomNight, 0, 0,
+                    pipeBottomNight.getWidth(), pipeBottomNight.getHeight(), flipNight, false);
+        } catch (RuntimeException e) {
+            bgNight = bg;
+            groundNight = ground;
+            pipeBottomNight = pipeBottom;
+            pipeTopNight = pipeTop;
+        }
     }
+
+    private Bitmap activeBg() { return nightMode ? bgNight : bg; }
+    private Bitmap activeGround() { return nightMode ? groundNight : ground; }
+    private Bitmap activePipeBottom() { return nightMode ? pipeBottomNight : pipeBottom; }
+    private Bitmap activePipeTop() { return nightMode ? pipeTopNight : pipeTop; }
 
     // ---- Game logic ----
     private void resetGame() {
@@ -328,12 +353,39 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     }
 
     private String ensurePlayerId() {
-        String id = prefs.getString(KEY_PLAYER_ID, null);
+        String id = readString(KEY_PLAYER_ID, null);
         if (id == null || id.trim().isEmpty()) {
             id = UUID.randomUUID().toString();
             prefs.edit().putString(KEY_PLAYER_ID, id).apply();
         }
         return id;
+    }
+
+    private boolean readBoolean(String key, boolean def) {
+        try {
+            return prefs.getBoolean(key, def);
+        } catch (ClassCastException e) {
+            prefs.edit().remove(key).apply();
+            return def;
+        }
+    }
+
+    private int readInt(String key, int def) {
+        try {
+            return prefs.getInt(key, def);
+        } catch (ClassCastException e) {
+            prefs.edit().remove(key).apply();
+            return def;
+        }
+    }
+
+    private String readString(String key, String def) {
+        try {
+            return prefs.getString(key, def);
+        } catch (ClassCastException e) {
+            prefs.edit().remove(key).apply();
+            return def;
+        }
     }
 
     public boolean hasNickname() {
@@ -357,7 +409,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     public void resubmitSavedBests() {
         if (!hasNickname()) return;
         for (int i = 0; i < 3; i++) {
-            int saved = prefs.getInt("best" + i, 0);
+            int saved = readInt("best" + i, 0);
             if (saved > 0) {
                 Leaderboard.submitScore(playerId, nickname, i, saved, null);
             }
@@ -380,6 +432,16 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     public void setVibrationEnabled(boolean enabled) {
         vibrationEnabled = enabled;
         prefs.edit().putBoolean(KEY_VIBRATION, enabled).apply();
+    }
+
+    public boolean isNightMode() {
+        return nightMode;
+    }
+
+    public void setNightMode(boolean enabled) {
+        nightMode = enabled;
+        prefs.edit().putBoolean(KEY_NIGHT, enabled).apply();
+        vibrate(18);
     }
 
     private void openSettings() {
@@ -463,8 +525,8 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         vibrate(12);
     }
 
-    private float pipeW() { return pipeBottom.getWidth() * PIPE_SCALE; }
-    private float pipeH() { return pipeBottom.getHeight() * PIPE_SCALE; }
+    private float pipeW() { return activePipeBottom().getWidth() * PIPE_SCALE; }
+    private float pipeH() { return activePipeBottom().getHeight() * PIPE_SCALE; }
 
     private void update(float dt) {
         if (settingsOpen || ranksOpen) return;
@@ -472,8 +534,8 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         if (flash > 0) flash = Math.max(0, flash - dt * 3f);
 
         if (state != State.DEAD) {
-            groundOffset = (groundOffset + SPEED * dt) % ground.getWidth();
-            bgOffset = (bgOffset + SPEED * 0.25f * dt) % bg.getWidth();
+            groundOffset = (groundOffset + SPEED * dt) % activeGround().getWidth();
+            bgOffset = (bgOffset + SPEED * 0.25f * dt) % activeBg().getWidth();
         }
 
         switch (state) {
@@ -570,21 +632,25 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     }
 
     private void render(Canvas c) {
-        c.drawColor(Color.rgb(82, 191, 202));
+        Bitmap bgActive = activeBg();
+        Bitmap groundActive = activeGround();
+        Bitmap pipeTopActive = activePipeTop();
+        Bitmap pipeBottomActive = activePipeBottom();
+        c.drawColor(nightMode ? Color.rgb(18, 17, 49) : Color.rgb(82, 191, 202));
         c.save();
         c.scale(scale, scale);
 
         // background (tiled, slow parallax); sits so its bottom meets the world bottom
-        for (float x = -bgOffset; x < worldW; x += bg.getWidth()) drawBitmap(c, bg, x, 0, 1f, 1f);
+        for (float x = -bgOffset; x < worldW; x += bgActive.getWidth()) drawBitmap(c, bgActive, x, 0, 1f, 1f);
 
         // pipes
         for (Pipe p : pipes) {
-            drawBitmap(c, pipeTop, p.x, p.gapY - PIPE_GAP / 2 - pipeH(), PIPE_SCALE, PIPE_SCALE);
-            drawBitmap(c, pipeBottom, p.x, p.gapY + PIPE_GAP / 2, PIPE_SCALE, PIPE_SCALE);
+            drawBitmap(c, pipeTopActive, p.x, p.gapY - PIPE_GAP / 2 - pipeH(), PIPE_SCALE, PIPE_SCALE);
+            drawBitmap(c, pipeBottomActive, p.x, p.gapY + PIPE_GAP / 2, PIPE_SCALE, PIPE_SCALE);
         }
 
         // ground
-        for (float x = -groundOffset; x < worldW; x += ground.getWidth()) drawBitmap(c, ground, x, GROUND_Y, 1f, 1f);
+        for (float x = -groundOffset; x < worldW; x += groundActive.getWidth()) drawBitmap(c, groundActive, x, GROUND_Y, 1f, 1f);
 
         // bird
         int frame = state == State.DEAD ? 1 : wingSeq[(int) (animTime * 12) % wingSeq.length];
@@ -668,7 +734,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         c.drawRect(0, 0, worldW, WORLD_H, overlayPaint);
 
         float panelW = Math.min(worldW - 36f, 316f);
-        float panelH = 430f;
+        float panelH = 498f;
         float px = (worldW - panelW) / 2f;
         float py = Math.max(56f, (WORLD_H - panelH) / 2f - 16f);
 
@@ -686,14 +752,17 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         float firstY = py + 72f;
         soundSettingRect.set(rowX, firstY, rowX + rowW, firstY + rowH);
         vibrationSettingRect.set(rowX, firstY + rowH + 10f, rowX + rowW, firstY + 2 * rowH + 10f);
+        nightSettingRect.set(rowX, firstY + 2 * (rowH + 10f), rowX + rowW,
+                firstY + 3 * rowH + 20f);
         drawSettingRow(c, soundSettingRect, "SOUND", soundEnabled);
         drawSettingRow(c, vibrationSettingRect, "VIBRATION", vibrationEnabled);
+        drawSettingRow(c, nightSettingRect, "NIGHT MODE", nightMode);
 
-        nicknameSettingRect.set(rowX, firstY + 2 * (rowH + 10f), rowX + rowW,
-                firstY + 3 * rowH + 20f);
+        nicknameSettingRect.set(rowX, firstY + 3 * (rowH + 10f), rowX + rowW,
+                firstY + 4 * rowH + 30f);
         drawNicknameRow(c, nicknameSettingRect);
 
-        settingsCheckRect.set(rowX, py + 280f, rowX + rowW, py + 326f);
+        settingsCheckRect.set(rowX, py + 356f, rowX + rowW, py + 402f);
         c.drawRoundRect(settingsCheckRect, 14f, 14f, rowPaint);
         c.drawRoundRect(settingsCheckRect, 14f, 14f, toggleBorderPaint);
         labelPaint.setTextSize(18f);
@@ -701,7 +770,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         c.drawText("CHECK FOR UPDATES", settingsCheckRect.centerX(),
                 settingsCheckRect.centerY() + 6f, labelPaint);
 
-        settingsCloseRect.set(rowX, py + 340f, rowX + rowW, py + 394f);
+        settingsCloseRect.set(rowX, py + 416f, rowX + rowW, py + 470f);
         togglePaint.setColor(Color.rgb(115, 191, 46));
         c.drawRoundRect(settingsCloseRect, 16f, 16f, togglePaint);
         c.drawRoundRect(settingsCloseRect, 16f, 16f, settingsBorderPaint);
@@ -873,6 +942,8 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             } else if (vibrationSettingRect.contains(wx, wy)) {
                 setVibrationEnabled(!vibrationEnabled);
                 if (vibrationEnabled) vibrate(18);
+            } else if (nightSettingRect.contains(wx, wy)) {
+                setNightMode(!nightMode);
             } else if (nicknameSettingRect.contains(wx, wy)) {
                 if (settingsListener != null) settingsListener.onEditNickname();
             } else if (settingsCheckRect.contains(wx, wy)) {
