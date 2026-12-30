@@ -16,8 +16,19 @@ public class MainActivity extends Activity {
         setContentView(gameView);
         gameView.setGameStateListener(() -> gameView.post(
                 () -> UpdateChecker.onGameReady(MainActivity.this, gameView)));
+        gameView.setSettingsListener(this::showNicknameDialog);
         UpdateChecker.onGameReady(this, gameView);
         UpdateChecker.checkForUpdate(this, gameView);
+        gameView.resubmitSavedBests();
+        if (!gameView.hasNickname()) {
+            gameView.post(this::showNicknameDialog);
+        }
+    }
+
+    private void showNicknameDialog() {
+        if (isFinishing() || isDestroyed()) return;
+        boolean firstUse = !gameView.hasNickname();
+        NicknameDialog.show(this, gameView.getNickname(), firstUse, gameView::setNickname);
     }
 
     @Override
@@ -49,6 +60,7 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (gameView != null && gameView.closeRanksIfOpen()) return;
         if (gameView != null && gameView.closeSettingsIfOpen()) return;
         super.onBackPressed();
     }

@@ -24,8 +24,11 @@ import android.view.SurfaceView;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Random;
+import java.util.UUID;
 
 /** Classic Flappy Bird on a SurfaceView. World is a fixed 768 units tall; width follows the screen. */
 public class GameView extends SurfaceView implements SurfaceHolder.Callback, Runnable {
@@ -84,6 +87,12 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     private final SharedPreferences prefs;
     private final RectF restartRect = new RectF();
 
+    // ---- Leaderboard / identity ----
+    private static final String KEY_PLAYER_ID = "player_id";
+    private static final String KEY_NICKNAME = "nickname";
+    private final String playerId;
+    private volatile String nickname;
+
     // ---- Settings ----
     private static final String KEY_SOUND = "sound_enabled";
     private static final String KEY_VIBRATION = "vibration_enabled";
@@ -93,6 +102,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     private final RectF settingsRect = new RectF();
     private final RectF soundSettingRect = new RectF();
     private final RectF vibrationSettingRect = new RectF();
+    private final RectF nicknameSettingRect = new RectF();
     private final RectF settingsCheckRect = new RectF();
     private final RectF settingsCloseRect = new RectF();
     private final RectF toggleTrackRect = new RectF();
@@ -109,6 +119,28 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     private final Paint toggleBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
+    // ---- Ranks overlay ----
+    private static final float RANKS_ROW_H = 30f;
+    private static final float RANKS_ROW_GAP = 3f;
+    private static final int RANKS_VISIBLE_ROWS = 10;
+    private static final float RANKS_LIST_H = RANKS_VISIBLE_ROWS * RANKS_ROW_H
+            + (RANKS_VISIBLE_ROWS - 1) * RANKS_ROW_GAP;
+    private volatile boolean ranksOpen;
+    private volatile int ranksMode;
+    private volatile boolean ranksLoading;
+    private volatile boolean ranksOffline;
+    private volatile List<Leaderboard.Entry> ranksEntries = Collections.emptyList();
+    private volatile float ranksScroll;
+    private int ranksRequestId;
+    private float ranksTouchStartY;
+    private float ranksDragStartScroll;
+    private boolean ranksDragging;
+    private final RectF ranksRect = new RectF();
+    private final RectF ranksListRect = new RectF();
+    private final RectF[] ranksTabRects = {new RectF(), new RectF(), new RectF()};
+    private final RectF ranksRetryRect = new RectF();
+    private final RectF ranksCloseRect = new RectF();
+
     // ---- Audio / haptics ----
     private SoundPool sounds;
     private int sFlap, sPoint, sHit, sDie;
@@ -118,13 +150,26 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         void onReady();
     }
 
+    public interface SettingsListener {
+        void onEditNickname();
+    }
+
     private GameStateListener stateListener;
+    private SettingsListener settingsListener;
 
     public GameView(Context context) {
         super(context);
         holder = getHolder();
         holder.addCallback(this);
         prefs = context.getSharedPreferences("flappy", Context.MODE_PRIVATE);
+        playerId = ensurePlayerId();
+        nickname = prefs.getString(KEY_NICKNAME, null);
+        if (nickname != null) {
+            nickname = nickname.trim();
+            if (nickname.isEmpty() || nickname.length() > Leaderboard.MAX_NAME_LENGTH) {
+                nickname = null;
+            }
+        }
         soundEnabled = prefs.getBoolean(KEY_SOUND, true);
         vibrationEnabled = prefs.getBoolean(KEY_VIBRATION, true);
         setDifficulty(prefs.getInt("diff", 1), false);
@@ -274,8 +319,49 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         stateListener = listener;
     }
 
+    public void setSettingsListener(SettingsListener listener) {
+        settingsListener = listener;
+    }
+
     public boolean isReady() {
-        return state == State.READY && !settingsOpen;
+        return state == State.READY && !settingsOpen && !ranksOpen;
+    }
+
+    private String ensurePlayerId() {
+        String id = prefs.getString(KEY_PLAYER_ID, null);
+        if (id == null || id.trim().isEmpty()) {
+            id = UUID.randomUUID().toString();
+            prefs.edit().putString(KEY_PLAYER_ID, id).apply();
+        }
+        return id;
+    }
+
+    public boolean hasNickname() {
+        return nickname != null && !nickname.isEmpty();
+    }
+
+    public String getNickname() {
+        return nickname;
+    }
+
+    public void setNickname(String name) {
+        if (name == null) return;
+        String trimmed = name.trim();
+        if (trimmed.isEmpty() || trimmed.length() > Leaderboard.MAX_NAME_LENGTH) return;
+        nickname = trimmed;
+        prefs.edit().putString(KEY_NICKNAME, trimmed).apply();
+        resubmitSavedBests();
+    }
+
+    /** Re-sends the stored personal best for every difficulty on startup. */
+    public void resubmitSavedBests() {
+        if (!hasNickname()) return;
+        for (int i = 0; i < 3; i++) {
+            int saved = prefs.getInt("best" + i, 0);
+            if (saved > 0) {
+                Leaderboard.submitScore(playerId, nickname, i, saved, null);
+            }
+        }
     }
 
     public boolean isSoundEnabled() {
@@ -299,6 +385,49 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     private void openSettings() {
         if (settingsOpen) return;
         settingsOpen = true;
+    }
+
+    private void openRanks() {
+        if (ranksOpen) return;
+        ranksOpen = true;
+        loadRanks(diff);
+    }
+
+    private void loadRanks(int mode) {
+        ranksMode = mode;
+        ranksLoading = true;
+        ranksOffline = false;
+        ranksEntries = Collections.emptyList();
+        ranksScroll = 0f;
+        ranksDragging = false;
+        final int requestId = ++ranksRequestId;
+        Leaderboard.topScores(mode, result -> post(() -> {
+            if (!ranksOpen || requestId != ranksRequestId) return;
+            ranksLoading = false;
+            if (result == null) {
+                ranksOffline = true;
+                ranksEntries = Collections.emptyList();
+            } else {
+                ranksOffline = false;
+                ranksEntries = result;
+            }
+        }));
+    }
+
+    public boolean closeRanksIfOpen() {
+        if (!ranksOpen) return false;
+        ranksOpen = false;
+        ranksDragging = false;
+        ranksRequestId++;
+        if (stateListener != null) stateListener.onReady();
+        return true;
+    }
+
+    private float maxRanksScroll() {
+        int count = ranksEntries.size();
+        if (count <= RANKS_VISIBLE_ROWS) return 0f;
+        float contentH = count * RANKS_ROW_H + (count - 1) * RANKS_ROW_GAP;
+        return Math.max(0f, contentH - RANKS_LIST_H);
     }
 
     private void checkForUpdatesFromSettings() {
@@ -338,7 +467,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     private float pipeH() { return pipeBottom.getHeight() * PIPE_SCALE; }
 
     private void update(float dt) {
-        if (settingsOpen) return;
+        if (settingsOpen || ranksOpen) return;
         animTime += dt;
         if (flash > 0) flash = Math.max(0, flash - dt * 3f);
 
@@ -421,6 +550,9 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             best = score;
             prefs.edit().putInt("best" + diff, best).apply();
         }
+        if (hasNickname()) {
+            Leaderboard.submitScore(playerId, nickname, diff, score, null);
+        }
     }
 
     // ---- Rendering ----
@@ -468,6 +600,13 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             drawText(c, "FLAPPY BIRD", worldW / 2, 190, 44);
             drawText(c, "Tap to start", worldW / 2, 420, 40);
             drawText(c, "Best  " + best, worldW / 2, 475, 32);
+
+            // RANKS button (top-left)
+            float rw = 108f, rh = 44f, rm = 20f;
+            ranksRect.set(rm, rm, rm + rw, rm + rh);
+            c.drawRoundRect(ranksRect, 12f, 12f, settingsBgPaint);
+            c.drawRoundRect(ranksRect, 12f, 12f, settingsBorderPaint);
+            drawText(c, "RANKS", ranksRect.centerX(), ranksRect.centerY() + 7f, 20f);
 
             // difficulty selector
             float bw = Math.min(100f, (worldW - 40f) / 3f - 8f), bh = 52f, gap = 8f;
@@ -521,6 +660,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             c.drawRect(0, 0, worldW, WORLD_H, flashPaint);
         }
         if (settingsOpen) drawSettingsOverlay(c);
+        if (ranksOpen) drawRanksOverlay(c);
         c.restore();
     }
 
@@ -528,9 +668,9 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         c.drawRect(0, 0, worldW, WORLD_H, overlayPaint);
 
         float panelW = Math.min(worldW - 36f, 316f);
-        float panelH = 384f;
+        float panelH = 430f;
         float px = (worldW - panelW) / 2f;
-        float py = Math.max(66f, (WORLD_H - panelH) / 2f - 20f);
+        float py = Math.max(56f, (WORLD_H - panelH) / 2f - 16f);
 
         RectF shadow = new RectF(px, py + 6f, px + panelW, py + panelH + 6f);
         c.drawRoundRect(shadow, 24f, 24f, panelShadowPaint);
@@ -538,18 +678,22 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         c.drawRoundRect(panel, 24f, 24f, panelPaint);
         c.drawRoundRect(panel, 24f, 24f, panelStrokePaint);
 
-        drawText(c, "SETTINGS", worldW / 2f, py + 60f, 34f);
+        drawText(c, "SETTINGS", worldW / 2f, py + 54f, 34f);
 
         float rowX = px + 22f;
         float rowW = panelW - 44f;
-        float rowH = 62f;
-        float firstY = py + 86f;
+        float rowH = 58f;
+        float firstY = py + 72f;
         soundSettingRect.set(rowX, firstY, rowX + rowW, firstY + rowH);
-        vibrationSettingRect.set(rowX, firstY + rowH + 14f, rowX + rowW, firstY + 2 * rowH + 14f);
+        vibrationSettingRect.set(rowX, firstY + rowH + 10f, rowX + rowW, firstY + 2 * rowH + 10f);
         drawSettingRow(c, soundSettingRect, "SOUND", soundEnabled);
         drawSettingRow(c, vibrationSettingRect, "VIBRATION", vibrationEnabled);
 
-        settingsCheckRect.set(rowX, py + 242f, rowX + rowW, py + 288f);
+        nicknameSettingRect.set(rowX, firstY + 2 * (rowH + 10f), rowX + rowW,
+                firstY + 3 * rowH + 20f);
+        drawNicknameRow(c, nicknameSettingRect);
+
+        settingsCheckRect.set(rowX, py + 280f, rowX + rowW, py + 326f);
         c.drawRoundRect(settingsCheckRect, 14f, 14f, rowPaint);
         c.drawRoundRect(settingsCheckRect, 14f, 14f, toggleBorderPaint);
         labelPaint.setTextSize(18f);
@@ -557,7 +701,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         c.drawText("CHECK FOR UPDATES", settingsCheckRect.centerX(),
                 settingsCheckRect.centerY() + 6f, labelPaint);
 
-        settingsCloseRect.set(rowX, py + 302f, rowX + rowW, py + 356f);
+        settingsCloseRect.set(rowX, py + 340f, rowX + rowW, py + 394f);
         togglePaint.setColor(Color.rgb(115, 191, 46));
         c.drawRoundRect(settingsCloseRect, 16f, 16f, togglePaint);
         c.drawRoundRect(settingsCloseRect, 16f, 16f, settingsBorderPaint);
@@ -583,11 +727,145 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         c.drawCircle(kx, rect.centerY(), 13f, toggleBorderPaint);
     }
 
+    private void drawNicknameRow(Canvas c, RectF rect) {
+        c.drawRoundRect(rect, 16f, 16f, rowPaint);
+        c.drawRoundRect(rect, 16f, 16f, toggleBorderPaint);
+        labelPaint.setTextSize(20f);
+        labelPaint.setTextAlign(Paint.Align.LEFT);
+        c.drawText("NICKNAME", rect.left + 18f, rect.centerY() + 7f, labelPaint);
+        String name = hasNickname() ? nickname : "Set name";
+        labelPaint.setTextSize(13f);
+        labelPaint.setTextAlign(Paint.Align.RIGHT);
+        c.drawText(name, rect.right - 16f, rect.centerY() + 5f, labelPaint);
+    }
+
+    private void drawRanksOverlay(Canvas c) {
+        c.drawRect(0, 0, worldW, WORLD_H, overlayPaint);
+        ranksListRect.setEmpty();
+
+        float panelW = Math.min(worldW - 36f, 328f);
+        float panelH = 560f;
+        float px = (worldW - panelW) / 2f;
+        float py = Math.max(48f, (WORLD_H - panelH) / 2f - 10f);
+
+        RectF shadow = new RectF(px, py + 6f, px + panelW, py + panelH + 6f);
+        c.drawRoundRect(shadow, 24f, 24f, panelShadowPaint);
+        RectF panel = new RectF(px, py, px + panelW, py + panelH);
+        c.drawRoundRect(panel, 24f, 24f, panelPaint);
+        c.drawRoundRect(panel, 24f, 24f, panelStrokePaint);
+
+        drawText(c, "RANKS", worldW / 2f, py + 52f, 34f);
+
+        // Difficulty tabs.
+        float tabX = px + 22f;
+        float tabW = (panelW - 44f - 16f) / 3f;
+        float tabY = py + 74f;
+        float tabH = 42f;
+        int[] cols = {Color.rgb(115, 191, 46), Color.rgb(236, 154, 36), Color.rgb(214, 62, 38)};
+        for (int i = 0; i < 3; i++) {
+            ranksTabRects[i].set(tabX + i * (tabW + 8f), tabY,
+                    tabX + i * (tabW + 8f) + tabW, tabY + tabH);
+            boolean sel = i == ranksMode;
+            togglePaint.setColor(sel ? cols[i] : Color.argb(150, 84, 56, 71));
+            c.drawRoundRect(ranksTabRects[i], 12f, 12f, togglePaint);
+            c.drawRoundRect(ranksTabRects[i], 12f, 12f,
+                    sel ? settingsBorderPaint : toggleBorderPaint);
+            drawText(c, DIFF_NAMES[i], ranksTabRects[i].centerX(),
+                    ranksTabRects[i].centerY() + 7f, 18f);
+        }
+
+        // Loading / offline / empty / list states.
+        if (ranksLoading) {
+            drawText(c, "Loading...", worldW / 2f, py + 300f, 28f);
+        } else if (ranksOffline) {
+            drawText(c, "OFFLINE", worldW / 2f, py + 268f, 30f);
+            drawText(c, "Couldn't load scores", worldW / 2f, py + 306f, 22f);
+            ranksRetryRect.set(px + 22f, py + 336f, px + panelW - 22f, py + 382f);
+            c.drawRoundRect(ranksRetryRect, 14f, 14f, rowPaint);
+            c.drawRoundRect(ranksRetryRect, 14f, 14f, toggleBorderPaint);
+            labelPaint.setTextSize(18f);
+            labelPaint.setTextAlign(Paint.Align.CENTER);
+            c.drawText("TAP TO RETRY", ranksRetryRect.centerX(),
+                    ranksRetryRect.centerY() + 6f, labelPaint);
+        } else if (ranksEntries.isEmpty()) {
+            drawText(c, "NO SCORES YET", worldW / 2f, py + 300f, 26f);
+        } else {
+            float rowX = px + 22f;
+            float rowW = panelW - 44f;
+            float listTop = py + 128f;
+            float listBottom = listTop + RANKS_LIST_H;
+            ranksListRect.set(rowX, listTop, rowX + rowW, listBottom);
+
+            float maxScroll = maxRanksScroll();
+            if (ranksScroll > maxScroll) ranksScroll = maxScroll;
+            if (ranksScroll < 0f) ranksScroll = 0f;
+
+            c.save();
+            c.clipRect(ranksListRect);
+            int count = ranksEntries.size();
+            for (int i = 0; i < count; i++) {
+                float y = listTop + i * (RANKS_ROW_H + RANKS_ROW_GAP) - ranksScroll;
+                if (y + RANKS_ROW_H <= listTop || y >= listBottom) continue;
+                Leaderboard.Entry entry = ranksEntries.get(i);
+                RectF row = new RectF(rowX, y, rowX + rowW, y + RANKS_ROW_H);
+                c.drawRoundRect(row, 10f, 10f, rowPaint);
+                labelPaint.setColor(Color.rgb(84, 56, 71));
+                labelPaint.setTextSize(16f);
+                labelPaint.setTextAlign(Paint.Align.LEFT);
+                c.drawText(String.valueOf(i + 1), row.left + 14f,
+                        row.centerY() + 6f, labelPaint);
+                c.drawText(entry.name, row.left + 42f,
+                        row.centerY() + 6f, labelPaint);
+                labelPaint.setTextAlign(Paint.Align.RIGHT);
+                c.drawText(String.valueOf(entry.score), row.right - 14f,
+                        row.centerY() + 6f, labelPaint);
+            }
+            c.restore();
+
+            if (maxScroll > 0f) {
+                float trackX = rowX + rowW + 7f;
+                float trackTop = listTop;
+                float trackH = RANKS_LIST_H;
+                togglePaint.setColor(Color.argb(70, 84, 56, 71));
+                c.drawRoundRect(new RectF(trackX, trackTop, trackX + 4f, trackTop + trackH),
+                        2f, 2f, togglePaint);
+                float contentH = RANKS_LIST_H + maxScroll;
+                float thumbH = Math.max(28f, trackH * (RANKS_LIST_H / contentH));
+                float thumbY = trackTop + (ranksScroll / maxScroll) * (trackH - thumbH);
+                togglePaint.setColor(Color.rgb(84, 56, 71));
+                c.drawRoundRect(new RectF(trackX, thumbY, trackX + 4f, thumbY + thumbH),
+                        2f, 2f, togglePaint);
+            }
+        }
+
+        ranksCloseRect.set(px + 22f, py + panelH - 85f, px + panelW - 22f,
+                py + panelH - 35f);
+        togglePaint.setColor(Color.rgb(115, 191, 46));
+        c.drawRoundRect(ranksCloseRect, 16f, 16f, togglePaint);
+        c.drawRoundRect(ranksCloseRect, 16f, 16f, settingsBorderPaint);
+        drawText(c, "CLOSE", ranksCloseRect.centerX(), ranksCloseRect.centerY() + 8f, 24f);
+    }
+
     // ---- Input ----
     @Override
     public boolean onTouchEvent(MotionEvent e) {
-        if (e.getActionMasked() != MotionEvent.ACTION_DOWN) return true;
+        int action = e.getActionMasked();
         float wx = e.getX() / scale, wy = e.getY() / scale;
+        if (ranksOpen && action != MotionEvent.ACTION_DOWN) {
+            if (ranksDragging) {
+                if (action == MotionEvent.ACTION_MOVE) {
+                    float dy = wy - ranksTouchStartY;
+                    float max = maxRanksScroll();
+                    ranksScroll = Math.max(0f,
+                            Math.min(max, ranksDragStartScroll - dy));
+                } else if (action == MotionEvent.ACTION_UP
+                        || action == MotionEvent.ACTION_CANCEL) {
+                    ranksDragging = false;
+                }
+            }
+            return true;
+        }
+        if (action != MotionEvent.ACTION_DOWN) return true;
         if (settingsOpen) {
             if (soundSettingRect.contains(wx, wy)) {
                 setSoundEnabled(!soundEnabled);
@@ -595,10 +873,31 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             } else if (vibrationSettingRect.contains(wx, wy)) {
                 setVibrationEnabled(!vibrationEnabled);
                 if (vibrationEnabled) vibrate(18);
+            } else if (nicknameSettingRect.contains(wx, wy)) {
+                if (settingsListener != null) settingsListener.onEditNickname();
             } else if (settingsCheckRect.contains(wx, wy)) {
                 checkForUpdatesFromSettings();
             } else if (settingsCloseRect.contains(wx, wy)) {
                 onSettingsClosed();
+            }
+            return true;
+        }
+        if (ranksOpen) {
+            for (int i = 0; i < 3; i++) {
+                if (ranksTabRects[i].contains(wx, wy)) {
+                    if (i != ranksMode) loadRanks(i);
+                    return true;
+                }
+            }
+            if (ranksOffline && ranksRetryRect.contains(wx, wy)) {
+                loadRanks(ranksMode);
+            } else if (ranksCloseRect.contains(wx, wy)) {
+                closeRanksIfOpen();
+            } else if (ranksListRect.contains(wx, wy)
+                    && ranksEntries.size() > RANKS_VISIBLE_ROWS) {
+                ranksDragging = true;
+                ranksTouchStartY = wy;
+                ranksDragStartScroll = ranksScroll;
             }
             return true;
         }
@@ -608,6 +907,10 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         }
         switch (state) {
             case READY:
+                if (ranksRect.contains(wx, wy)) {
+                    openRanks();
+                    return true;
+                }
                 for (int i = 0; i < 3; i++) {
                     if (diffRects[i].contains(wx, wy)) {
                         if (i != diff) setDifficulty(i, true);
