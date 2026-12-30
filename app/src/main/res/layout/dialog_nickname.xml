@@ -27,7 +27,7 @@
         android:gravity="center"
         android:includeFontPadding="false"
         android:text="@string/nickname_title_first"
-        android:textColor="#3A2A28"
+        android:textColor="#543847"
         android:textSize="23sp"
         android:textStyle="bold" />
 
@@ -39,7 +39,7 @@
         android:gravity="center"
         android:lineSpacingExtra="2dp"
         android:text="@string/nickname_subtitle"
-        android:textColor="#7A5C48"
+        android:textColor="#7A6472"
         android:textSize="13sp" />
 
     <EditText
@@ -56,9 +56,9 @@
         android:paddingStart="16dp"
         android:paddingEnd="16dp"
         android:singleLine="true"
-        android:textColor="#3A2A28"
-        android:textColorHint="#B8A18A"
-        android:textSize="18sp"
+        android:textColor="#543847"
+        android:textColorHint="#B09CA8"
+        android:textSize="16sp"
         android:textStyle="bold" />
 
     <TextView
@@ -68,7 +68,7 @@
         android:layout_marginTop="6dp"
         android:gravity="center"
         android:text="@string/nickname_error"
-        android:textColor="#D84132"
+        android:textColor="#D63E26"
         android:textSize="12sp"
         android:textStyle="bold"
         android:visibility="gone" />
@@ -94,8 +94,8 @@
             android:stateListAnimator="@null"
             android:text="@string/nickname_cancel"
             android:textAllCaps="false"
-            android:textColor="#FFFFFF"
-            android:textSize="18sp"
+            android:textColor="#543847"
+            android:textSize="16sp"
             android:textStyle="bold" />
 
         <Button
@@ -114,7 +114,7 @@
             android:text="@string/nickname_save"
             android:textAllCaps="false"
             android:textColor="#FFFFFF"
-            android:textSize="18sp"
+            android:textSize="16sp"
             android:textStyle="bold" />
     </LinearLayout>
 </LinearLayout>
