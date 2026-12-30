@@ -21,17 +21,13 @@
         android:contentDescription="@null"
         android:scaleType="fitCenter" />
 
-    <TextView
+    <com.example.flappybird.PixelTextView
         android:id="@+id/nickname_title"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
         android:gravity="center"
         android:includeFontPadding="false"
-        android:shadowColor="#533846"
-        android:shadowDx="0"
-        android:shadowDy="2"
-        android:shadowRadius="3"
         android:text="@string/nickname_title_first"
         android:textColor="#FFFFFF"
         android:textSize="24sp"
@@ -87,7 +83,7 @@
         android:clipToPadding="false"
         android:orientation="horizontal">
 
-        <Button
+        <com.example.flappybird.PixelButton
             android:id="@+id/nickname_cancel"
             android:layout_width="0dp"
             android:layout_height="52dp"
@@ -99,10 +95,6 @@
             android:minHeight="0dp"
             android:minWidth="0dp"
             android:padding="0dp"
-            android:shadowColor="#533846"
-            android:shadowDx="0"
-            android:shadowDy="1"
-            android:shadowRadius="2"
             android:stateListAnimator="@null"
             android:text="@string/nickname_cancel"
             android:textAllCaps="false"
@@ -110,7 +102,7 @@
             android:textSize="17sp"
             android:textStyle="bold" />
 
-        <Button
+        <com.example.flappybird.PixelButton
             android:id="@+id/nickname_save"
             android:layout_width="0dp"
             android:layout_height="52dp"
@@ -122,10 +114,6 @@
             android:minHeight="0dp"
             android:minWidth="0dp"
             android:padding="0dp"
-            android:shadowColor="#533846"
-            android:shadowDx="0"
-            android:shadowDy="1"
-            android:shadowRadius="2"
             android:stateListAnimator="@null"
             android:text="@string/nickname_save"
             android:textAllCaps="false"

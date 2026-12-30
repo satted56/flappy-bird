@@ -75,7 +75,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
 
     private final Paint spritePaint = new Paint();       // no filtering = crisp pixels
     private final Paint textPaint = new Paint();
-    private final Paint strokePaint = new Paint();
+    private final Paint shadowPaint = new Paint();
     private final Paint flashPaint = new Paint();
     private final Matrix matrix = new Matrix();
     private final RectF dst = new RectF();
@@ -238,16 +238,16 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         }
         textPaint.setTypeface(face);
         textPaint.setAntiAlias(true);
-        textPaint.setFakeBoldText(true);
+        textPaint.setFakeBoldText(false);
+        textPaint.setLetterSpacing(0.04f);
         labelPaint.setColor(UI_OUTLINE);
         labelPaint.setTypeface(face);
         labelPaint.setAntiAlias(true);
-        labelPaint.setFakeBoldText(true);
-        strokePaint.set(textPaint);
-        strokePaint.setStyle(Paint.Style.STROKE);
-        strokePaint.setColor(UI_OUTLINE);
-        strokePaint.setStrokeJoin(Paint.Join.MITER);
-        strokePaint.setStrokeCap(Paint.Cap.SQUARE);
+        labelPaint.setFakeBoldText(false);
+        labelPaint.setLetterSpacing(0.04f);
+        shadowPaint.set(textPaint);
+        shadowPaint.setStyle(Paint.Style.FILL);
+        shadowPaint.setColor(UI_OUTLINE);
 
         flashPaint.setColor(Color.WHITE);
 
@@ -678,21 +678,26 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         c.drawBitmap(b, null, dst, spritePaint);
     }
 
+    private float textShadowOffsetWorld() {
+        float density = getResources().getDisplayMetrics().density;
+        return 3f * density / Math.max(0.001f, scale);
+    }
+
     private void drawText(Canvas c, String s, float x, float y, float size) {
         textPaint.setTextSize(size);
-        strokePaint.setTextSize(size);
-        strokePaint.setStrokeWidth(Math.max(2.5f, size / 5.5f));
-        c.drawText(s, x, y, strokePaint);
+        shadowPaint.setTextSize(size);
+        float off = textShadowOffsetWorld();
+        c.drawText(s, x + off, y + off, shadowPaint);
         c.drawText(s, x, y, textPaint);
     }
 
     private void drawCenteredText(Canvas c, String s, float cx, float cy, float size) {
         textPaint.setTextSize(size);
-        strokePaint.setTextSize(size);
-        strokePaint.setStrokeWidth(Math.max(2.5f, size / 5.5f));
+        shadowPaint.setTextSize(size);
         Paint.FontMetrics fm = textPaint.getFontMetrics();
         float baseline = cy - (fm.ascent + fm.descent) / 2f;
-        c.drawText(s, cx, baseline, strokePaint);
+        float off = textShadowOffsetWorld();
+        c.drawText(s, cx + off, baseline + off, shadowPaint);
         c.drawText(s, cx, baseline, textPaint);
     }
 

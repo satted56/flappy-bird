@@ -189,8 +189,11 @@ final class NicknameDialog {
 
     private static void applyTypeface(View view, Typeface face) {
         if (view instanceof TextView) {
-            ((TextView) view).setTypeface(face);
-            ((TextView) view).setTextScaleX(1f);
+            TextView text = (TextView) view;
+            text.setTypeface(face);
+            text.setTextScaleX(1f);
+            text.getPaint().setFakeBoldText(false);
+            if (text.getLetterSpacing() == 0f) text.setLetterSpacing(0.04f);
         }
         if (view instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) view;
