@@ -68,7 +68,7 @@ final class NicknameDialog {
 
         Typeface face = null;
         try {
-            face = Typeface.createFromAsset(activity.getAssets(), "fonts/Inter-Bold.ttf");
+            face = Typeface.createFromAsset(activity.getAssets(), "fonts/PixelifySans-Bold.ttf");
         } catch (Exception ignored) {
         }
         if (face != null) applyTypeface(card, face);
@@ -150,6 +150,7 @@ final class NicknameDialog {
     private static void applyTypeface(View view, Typeface face) {
         if (view instanceof TextView) {
             ((TextView) view).setTypeface(face);
+            ((TextView) view).setTextScaleX(0.88f);
         }
         if (view instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) view;
