@@ -3,6 +3,7 @@ package com.example.flappybird;
 import android.app.Activity;
 import android.app.Dialog;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.util.DisplayMetrics;
 import android.view.View;
@@ -40,6 +41,13 @@ final class UpdateDialog {
         View laterButton = dialog.findViewById(R.id.button_later);
         View updateButton = dialog.findViewById(R.id.button_update_now);
         View card = dialog.findViewById(R.id.update_card);
+
+        Typeface face = null;
+        try {
+            face = Typeface.createFromAsset(activity.getAssets(), "fonts/Inter-Bold.ttf");
+        } catch (Exception ignored) {
+        }
+        if (face != null) applyTypeface(card, face);
 
         currentView.setText(currentVersion == null || currentVersion.isEmpty() ? "—" : currentVersion);
         latestView.setText(release.version);
@@ -95,5 +103,17 @@ final class UpdateDialog {
 
     private static int dp(Activity activity, int value) {
         return Math.round(value * activity.getResources().getDisplayMetrics().density);
+    }
+
+    private static void applyTypeface(View view, Typeface face) {
+        if (view instanceof TextView) {
+            ((TextView) view).setTypeface(face);
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                applyTypeface(group.getChildAt(i), face);
+            }
+        }
     }
 }

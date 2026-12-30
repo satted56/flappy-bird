@@ -207,6 +207,7 @@ final class UpdateChecker {
         try {
             Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(target));
             activity.startActivity(intent);
+            Toast.makeText(activity, R.string.update_download_opened, Toast.LENGTH_LONG).show();
         } catch (Exception e) {
             Toast.makeText(activity, R.string.update_open_failed, Toast.LENGTH_SHORT).show();
         }

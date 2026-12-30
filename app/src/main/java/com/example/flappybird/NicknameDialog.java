@@ -1,14 +1,30 @@
 package com.example.flappybird;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.app.Dialog;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.text.Editable;
 import android.text.InputFilter;
+import android.text.TextWatcher;
+import android.util.DisplayMetrics;
+import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
 import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
+import android.view.inputmethod.EditorInfo;
+import android.widget.Button;
 import android.widget.EditText;
-import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.TextView;
 
-/** Platform dialog for choosing or editing the leaderboard nickname. */
+import java.io.InputStream;
+
+/** Themed dialog for choosing or editing the leaderboard nickname. */
 final class NicknameDialog {
     interface Listener {
         void onNicknameSaved(String name);
@@ -20,50 +36,126 @@ final class NicknameDialog {
     static void show(Activity activity, String currentName, boolean firstUse, Listener listener) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
 
-        EditText input = new EditText(activity);
-        input.setSingleLine(true);
+        Dialog dialog = new Dialog(activity);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dialog.setContentView(R.layout.dialog_nickname);
+        dialog.setCancelable(!firstUse);
+        dialog.setCanceledOnTouchOutside(false);
+
+        View card = dialog.findViewById(R.id.nickname_card);
+        TextView title = dialog.findViewById(R.id.nickname_title);
+        EditText input = dialog.findViewById(R.id.nickname_input);
+        TextView error = dialog.findViewById(R.id.nickname_error);
+        Button cancel = dialog.findViewById(R.id.nickname_cancel);
+        Button save = dialog.findViewById(R.id.nickname_save);
+        ImageView bird = dialog.findViewById(R.id.nickname_bird);
+
+        title.setText(firstUse ? R.string.nickname_title_first : R.string.nickname_title_edit);
         input.setFilters(new InputFilter[]{
                 new InputFilter.LengthFilter(Leaderboard.MAX_NAME_LENGTH)
         });
-        input.setHint("1-16 characters");
         if (currentName != null && !currentName.isEmpty()) {
             input.setText(currentName);
             input.setSelection(input.getText().length());
         }
+        cancel.setVisibility(firstUse ? View.GONE : View.VISIBLE);
 
-        float density = activity.getResources().getDisplayMetrics().density;
-        int pad = Math.round(20f * density);
-        FrameLayout container = new FrameLayout(activity);
-        container.setPadding(pad, pad / 2, pad, 0);
-        container.addView(input, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        AlertDialog.Builder builder = new AlertDialog.Builder(activity)
-                .setTitle(firstUse ? "Choose a nickname" : "Edit nickname")
-                .setView(container)
-                .setPositiveButton("Save", null);
-        if (!firstUse) {
-            builder.setNegativeButton("Cancel", null);
+        try (InputStream stream = activity.getAssets().open("bird1.png")) {
+            Bitmap bitmap = BitmapFactory.decodeStream(stream);
+            if (bitmap != null) bird.setImageBitmap(bitmap);
+        } catch (Exception ignored) {
         }
-        AlertDialog dialog = builder.create();
-        dialog.setCancelable(!firstUse);
-        dialog.setCanceledOnTouchOutside(false);
-        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
-                .setOnClickListener(v -> {
-                    String name = input.getText().toString().trim();
-                    if (name.isEmpty() || name.length() > Leaderboard.MAX_NAME_LENGTH) {
-                        input.setError("Enter 1-16 characters");
-                        return;
-                    }
-                    listener.onNicknameSaved(name);
-                    dialog.dismiss();
-                }));
-        dialog.show();
 
-        if (dialog.getWindow() != null) {
-            dialog.getWindow().setSoftInputMode(
-                    WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+        Typeface face = null;
+        try {
+            face = Typeface.createFromAsset(activity.getAssets(), "fonts/Inter-Bold.ttf");
+        } catch (Exception ignored) {
+        }
+        if (face != null) applyTypeface(card, face);
+
+        input.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+                error.setVisibility(View.GONE);
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+            }
+        });
+
+        View.OnClickListener saveClick = v -> {
+            String name = input.getText().toString().trim();
+            if (name.isEmpty() || name.length() > Leaderboard.MAX_NAME_LENGTH) {
+                error.setVisibility(View.VISIBLE);
+                input.requestFocus();
+                return;
+            }
+            listener.onNicknameSaved(name);
+            dialog.dismiss();
+        };
+        save.setOnClickListener(saveClick);
+        input.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                save.performClick();
+                return true;
+            }
+            return false;
+        });
+        cancel.setOnClickListener(v -> dialog.dismiss());
+
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            window.setDimAmount(0.55f);
+        }
+
+        dialog.setOnShowListener(d -> {
+            Window shownWindow = dialog.getWindow();
+            if (shownWindow != null) {
+                DisplayMetrics dm = activity.getResources().getDisplayMetrics();
+                int width = Math.min((int) (dm.widthPixels * 0.92f), dp(activity, 430));
+                shownWindow.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
+                shownWindow.setSoftInputMode(
+                        WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
+                                | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            }
+            card.setAlpha(0f);
+            card.setScaleX(0.94f);
+            card.setScaleY(0.94f);
+            card.setTranslationY(dp(activity, 18));
+            card.animate()
+                    .alpha(1f)
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .translationY(0f)
+                    .setDuration(220L)
+                    .setInterpolator(new DecelerateInterpolator())
+                    .start();
+            input.requestFocus();
+        });
+
+        dialog.show();
+    }
+
+    private static int dp(Activity activity, int value) {
+        return Math.round(value * activity.getResources().getDisplayMetrics().density);
+    }
+
+    private static void applyTypeface(View view, Typeface face) {
+        if (view instanceof TextView) {
+            ((TextView) view).setTypeface(face);
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                applyTypeface(group.getChildAt(i), face);
+            }
         }
     }
 }

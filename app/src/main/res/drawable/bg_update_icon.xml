@@ -3,6 +3,9 @@
     android:shape="oval">
     <gradient
         android:angle="315"
-        android:endColor="#2F80ED"
-        android:startColor="#54ADFF" />
+        android:endColor="#D98218"
+        android:startColor="#F2AE3A" />
+    <stroke
+        android:width="2dp"
+        android:color="#543847" />
 </shape>
