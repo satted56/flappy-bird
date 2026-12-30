@@ -44,7 +44,7 @@ final class UpdateDialog {
 
         Typeface face = null;
         try {
-            face = Typeface.createFromAsset(activity.getAssets(), "fonts/PixelifySans-Bold.ttf");
+            face = Typeface.createFromAsset(activity.getAssets(), "fonts/Inter-Bold.ttf");
         } catch (Exception ignored) {
         }
         if (face != null) applyTypeface(card, face);
@@ -108,7 +108,7 @@ final class UpdateDialog {
     private static void applyTypeface(View view, Typeface face) {
         if (view instanceof TextView) {
             ((TextView) view).setTypeface(face);
-            ((TextView) view).setTextScaleX(0.88f);
+            ((TextView) view).setTextScaleX(1f);
         }
         if (view instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) view;
