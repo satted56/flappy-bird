@@ -69,6 +69,12 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     private final SharedPreferences prefs;
     private final RectF restartRect = new RectF();
 
+    public interface GameStateListener {
+        void onReady();
+    }
+
+    private GameStateListener stateListener;
+
     public GameView(Context context) {
         super(context);
         holder = getHolder();
@@ -127,6 +133,15 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         deadTime = 0;
         flash = 0;
         state = State.READY;
+        if (stateListener != null) stateListener.onReady();
+    }
+
+    public void setGameStateListener(GameStateListener listener) {
+        stateListener = listener;
+    }
+
+    public boolean isReady() {
+        return state == State.READY;
     }
 
     private void spawnPipe(float x) {

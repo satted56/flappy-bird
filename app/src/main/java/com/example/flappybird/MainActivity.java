@@ -14,6 +14,10 @@ public class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         gameView = new GameView(this);
         setContentView(gameView);
+        gameView.setGameStateListener(() -> gameView.post(
+                () -> UpdateChecker.onGameReady(MainActivity.this, gameView)));
+        UpdateChecker.onGameReady(this, gameView);
+        UpdateChecker.checkForUpdate(this, gameView);
     }
 
     @Override

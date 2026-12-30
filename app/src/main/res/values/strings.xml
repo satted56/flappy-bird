@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_badge">NEW VERSION</string>
+    <string name="update_title">A New Update Is Available!</string>
+    <string name="update_subtitle">A newer version of Flappy Bird is ready to download.</string>
+    <string name="update_current_label">CURRENT VERSION</string>
+    <string name="update_latest_label">LATEST VERSION</string>
+    <string name="update_notes_label">WHAT\'S NEW</string>
+    <string name="update_later">Later</string>
+    <string name="update_now">Update Now</string>
+    <string name="update_open_failed">No browser available to open the download link.</string>
+</resources>
