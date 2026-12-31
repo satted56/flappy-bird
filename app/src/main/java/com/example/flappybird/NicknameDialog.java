@@ -2,6 +2,7 @@ package com.example.flappybird;
 
 import android.app.Activity;
 import android.app.Dialog;
+import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
@@ -18,6 +19,7 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageView;
@@ -126,6 +128,10 @@ final class NicknameDialog {
             return false;
         });
         cancel.setOnClickListener(v -> dialog.dismiss());
+        input.setOnTouchListener((v, event) -> {
+            if (event.getActionMasked() == MotionEvent.ACTION_UP) showKeyboard(input);
+            return false;
+        });
 
         int sink = dp(activity, 4);
         installPressSink(cancel, sink);
@@ -136,6 +142,9 @@ final class NicknameDialog {
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             window.setDimAmount(0.55f);
+            window.setSoftInputMode(
+                    WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+                            | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         }
 
         dialog.setOnShowListener(d -> {
@@ -144,9 +153,6 @@ final class NicknameDialog {
                 DisplayMetrics dm = activity.getResources().getDisplayMetrics();
                 int width = Math.min((int) (dm.widthPixels * 0.92f), dp(activity, 430));
                 shownWindow.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
-                shownWindow.setSoftInputMode(
-                        WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
-                                | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
             }
             card.setAlpha(0f);
             card.setScaleX(0.94f);
@@ -160,10 +166,23 @@ final class NicknameDialog {
                     .setDuration(220L)
                     .setInterpolator(new DecelerateInterpolator())
                     .start();
-            input.requestFocus();
+            showKeyboard(input);
         });
 
         dialog.show();
+    }
+
+    private static void showKeyboard(EditText input) {
+        if (input == null) return;
+        input.requestFocus();
+        input.post(() -> {
+            if (!input.isAttachedToWindow()) return;
+            InputMethodManager imm = (InputMethodManager) input.getContext()
+                    .getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                imm.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT);
+            }
+        });
     }
 
     private static int dp(Activity activity, int value) {
