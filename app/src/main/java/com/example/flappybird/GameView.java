@@ -82,6 +82,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
 
     private float scale = 1f, worldW = 432f;
     private State state = State.READY;
+    private final Object gameLock = new Object();
     private final ArrayList<Pipe> pipes = new ArrayList<>();
     private final Random rng = new Random();
 
@@ -357,14 +358,16 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
 
     // ---- Game logic ----
     private void resetGame() {
-        pipes.clear();
-        birdY = GROUND_Y / 2f - 20f;
-        birdVY = 0;
-        birdAngle = 0;
-        score = 0;
-        deadTime = 0;
-        flash = 0;
-        state = State.READY;
+        synchronized (gameLock) {
+            pipes.clear();
+            birdY = GROUND_Y / 2f - 20f;
+            birdVY = 0;
+            birdAngle = 0;
+            score = 0;
+            deadTime = 0;
+            flash = 0;
+            state = State.READY;
+        }
         if (stateListener != null) stateListener.onReady();
     }
 
@@ -1240,11 +1243,11 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             long now = System.nanoTime();
             float dt = Math.min(0.033f, (now - last) / 1e9f);
             last = now;
-            update(dt);
+            synchronized (gameLock) { update(dt); }
             Canvas c = null;
             try {
                 c = holder.lockCanvas();
-                if (c != null) synchronized (holder) { render(c); }
+                if (c != null) synchronized (gameLock) { render(c); }
             } finally {
                 if (c != null) holder.unlockCanvasAndPost(c);
             }
