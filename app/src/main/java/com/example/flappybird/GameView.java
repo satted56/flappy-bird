@@ -232,7 +232,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         textPaint.setTextAlign(Paint.Align.CENTER);
         Typeface face;
         try {
-            face = Typeface.createFromAsset(context.getAssets(), "fonts/PixelifySans-Bold.ttf");
+            face = Typeface.createFromAsset(context.getAssets(), "fonts/FuturaCondensed-Bold.ttf");
         } catch (Exception e) {
             face = Typeface.create(Typeface.DEFAULT, Typeface.BOLD);
         }
@@ -933,7 +933,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             float rw = 108f, rh = 44f, rm = 20f;
             ranksRect.set(rm, rm, rm + rw, rm + rh);
             boolean ranksPressed = isPressed(PRESS_RANKS, uiNow);
-            drawPixelButton(c, ranksRect, UI_CREAM_BUTTON, ranksPressed, false);
+            drawPixelButton(c, ranksRect, UI_GREEN, ranksPressed, false);
             drawButtonLabel(c, "RANKS", ranksRect, 20f, ranksPressed);
 
             // difficulty selector
@@ -967,7 +967,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         float ss = 44f, sm = 20f;
         settingsRect.set(worldW - sm - ss, sm, worldW - sm, sm + ss);
         boolean settingsPressed = isPressed(PRESS_SETTINGS, uiNow);
-        drawPixelButton(c, settingsRect, UI_CREAM_BUTTON, settingsPressed, false);
+        drawPixelButton(c, settingsRect, UI_GREEN, settingsPressed, false);
         drawSettingsIcon(c, settingsRect, settingsPressed);
 
         if (flash > 0) {

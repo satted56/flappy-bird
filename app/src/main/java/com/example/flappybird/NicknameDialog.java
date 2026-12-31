@@ -73,7 +73,7 @@ final class NicknameDialog {
 
         Typeface face = null;
         try {
-            face = Typeface.createFromAsset(activity.getAssets(), "fonts/PixelifySans-Bold.ttf");
+            face = Typeface.createFromAsset(activity.getAssets(), "fonts/FuturaCondensed-Bold.ttf");
         } catch (Exception ignored) {
         }
         if (face != null) applyTypeface(card, face);
