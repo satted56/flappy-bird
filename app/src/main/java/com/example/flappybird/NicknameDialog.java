@@ -6,15 +6,18 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.text.Editable;
 import android.text.InputFilter;
 import android.text.TextWatcher;
 import android.util.DisplayMetrics;
+import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.view.Window;
 import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
@@ -23,6 +26,7 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageView;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.io.InputStream;
@@ -49,6 +53,7 @@ final class NicknameDialog {
         dialog.setCancelable(!firstUse);
         dialog.setCanceledOnTouchOutside(false);
 
+        ScrollView scroll = dialog.findViewById(R.id.nickname_scroll);
         View card = dialog.findViewById(R.id.nickname_card);
         TextView title = dialog.findViewById(R.id.nickname_title);
         EditText input = dialog.findViewById(R.id.nickname_input);
@@ -65,7 +70,17 @@ final class NicknameDialog {
             input.setText(currentName);
             input.setSelection(input.getText().length());
         }
-        cancel.setVisibility(firstUse ? View.GONE : View.VISIBLE);
+        if (firstUse) {
+            cancel.setVisibility(View.GONE);
+            // Keep the single Save button balanced with no stray start margin.
+            ViewGroup.MarginLayoutParams saveParams =
+                    (ViewGroup.MarginLayoutParams) save.getLayoutParams();
+            saveParams.setMarginStart(0);
+            saveParams.setMarginEnd(0);
+            save.setLayoutParams(saveParams);
+        } else {
+            cancel.setVisibility(View.VISIBLE);
+        }
 
         try (InputStream stream = activity.getAssets().open("bird1.png")) {
             Bitmap bitmap = BitmapFactory.decodeStream(stream);
@@ -141,17 +156,23 @@ final class NicknameDialog {
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             window.setDimAmount(0.55f);
+            window.setGravity(Gravity.CENTER);
             window.setSoftInputMode(
                     WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
                             | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         }
 
+        final ViewTreeObserver.OnGlobalLayoutListener[] layoutListener =
+                new ViewTreeObserver.OnGlobalLayoutListener[1];
         dialog.setOnShowListener(d -> {
             Window shownWindow = dialog.getWindow();
             if (shownWindow != null) {
                 DisplayMetrics dm = activity.getResources().getDisplayMetrics();
                 int width = Math.min((int) (dm.widthPixels * 0.92f), dp(activity, 430));
                 shownWindow.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
+                layoutListener[0] = fitToVisibleArea(activity, dialog, scroll, card);
+                View decor = shownWindow.getDecorView();
+                decor.getViewTreeObserver().addOnGlobalLayoutListener(layoutListener[0]);
             }
             card.setAlpha(0f);
             card.setScaleX(0.94f);
@@ -167,8 +188,56 @@ final class NicknameDialog {
                     .start();
             showKeyboard(input);
         });
+        dialog.setOnDismissListener(d -> {
+            Window dismissedWindow = dialog.getWindow();
+            if (dismissedWindow == null || layoutListener[0] == null) return;
+            View decor = dismissedWindow.getDecorView();
+            if (decor != null && decor.getViewTreeObserver().isAlive()) {
+                decor.getViewTreeObserver().removeOnGlobalLayoutListener(layoutListener[0]);
+            }
+        });
 
         dialog.show();
+    }
+
+    /**
+     * Keeps the card within the area not covered by the keyboard (and system bars).
+     * If the card is taller than the available height, the scroll view is capped so
+     * the input and buttons stay reachable by scrolling.
+     */
+    private static ViewTreeObserver.OnGlobalLayoutListener fitToVisibleArea(
+            Activity activity, Dialog dialog, ScrollView scroll, View card) {
+        final Rect frame = new Rect();
+        final boolean[] clipped = {false};
+        return new ViewTreeObserver.OnGlobalLayoutListener() {
+            @Override
+            public void onGlobalLayout() {
+                Window window = dialog.getWindow();
+                if (window == null || !dialog.isShowing()) return;
+                View decor = window.getDecorView();
+                int contentHeight = card.getHeight();
+                if (contentHeight <= 0) return;
+                decor.getWindowVisibleDisplayFrame(frame);
+                int margin = dp(activity, 24);
+                int available = Math.max(dp(activity, 160), frame.height() - margin * 2);
+
+                ViewGroup.LayoutParams lp = scroll.getLayoutParams();
+                int target = contentHeight > available
+                        ? available
+                        : ViewGroup.LayoutParams.WRAP_CONTENT;
+                if (lp.height != target) {
+                    lp.height = target;
+                    scroll.setLayoutParams(lp);
+                }
+
+                boolean nowClipped = contentHeight > available;
+                if (nowClipped && !clipped[0]) {
+                    // Keyboard just covered part of the card: bring input + buttons into view.
+                    scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
+                }
+                clipped[0] = nowClipped;
+            }
+        };
     }
 
     private static void showKeyboard(EditText input) {
