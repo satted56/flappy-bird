@@ -73,12 +73,11 @@ final class NicknameDialog {
         } catch (Exception ignored) {
         }
 
-        Typeface face = null;
-        try {
-            face = Typeface.createFromAsset(activity.getAssets(), "fonts/FuturaCondensed-Bold.ttf");
-        } catch (Exception ignored) {
-        }
-        if (face != null) applyTypeface(card, face);
+        // Futura Condensed for the large title, Inter Bold for body/input/buttons:
+        // condensed small text is cramped and hard to read in a form dialog.
+        Typeface titleFace = loadTypeface(activity, "fonts/FuturaCondensed-Bold.ttf");
+        Typeface bodyFace = loadTypeface(activity, "fonts/Inter-Bold.ttf");
+        applyTypefaces(card, titleFace, bodyFace);
 
         input.addTextChangedListener(new TextWatcher() {
             @Override
@@ -206,18 +205,28 @@ final class NicknameDialog {
         });
     }
 
-    private static void applyTypeface(View view, Typeface face) {
+    private static Typeface loadTypeface(Activity activity, String path) {
+        try {
+            return Typeface.createFromAsset(activity.getAssets(), path);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static void applyTypefaces(View view, Typeface titleFace, Typeface bodyFace) {
         if (view instanceof TextView) {
             TextView text = (TextView) view;
-            text.setTypeface(face);
+            boolean title = view.getId() == R.id.nickname_title;
+            Typeface face = title ? titleFace : bodyFace;
+            if (face != null) text.setTypeface(face);
             text.setTextScaleX(1f);
             text.getPaint().setFakeBoldText(false);
-            if (text.getLetterSpacing() == 0f) text.setLetterSpacing(0.04f);
+            text.setLetterSpacing(title ? 0.02f : 0f);
         }
         if (view instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) view;
             for (int i = 0; i < group.getChildCount(); i++) {
-                applyTypeface(group.getChildAt(i), face);
+                applyTypefaces(group.getChildAt(i), titleFace, bodyFace);
             }
         }
     }

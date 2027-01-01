@@ -704,8 +704,14 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         c.drawText(s, cx, baseline, textPaint);
     }
 
-    private void drawButtonLabel(Canvas c, String s, RectF rect, float size, boolean pressed) {
-        drawCenteredText(c, s, rect.centerX(), rect.centerY() + (pressed ? 4f : 0f), size);
+    private void drawButtonLabel(Canvas c, String s, RectF rect, float size, boolean pressed,
+                                 int faceColor) {
+        float cy = rect.centerY() + (pressed ? 4f : 0f);
+        if (faceColor == UI_CREAM_BUTTON) {
+            drawLabel(c, s, rect.centerX(), cy, size, Paint.Align.CENTER);
+        } else {
+            drawCenteredText(c, s, rect.centerX(), cy, size);
+        }
     }
 
     private void drawLabel(Canvas c, String s, float x, float cy, float size, Paint.Align align) {
@@ -937,7 +943,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             ranksRect.set(rm, rm, rm + rw, rm + rh);
             boolean ranksPressed = isPressed(PRESS_RANKS, uiNow);
             drawPixelButton(c, ranksRect, UI_GREEN, ranksPressed, false);
-            drawButtonLabel(c, "RANKS", ranksRect, 20f, ranksPressed);
+            drawButtonLabel(c, "RANKS", ranksRect, 20f, ranksPressed, UI_GREEN);
 
             // difficulty selector
             float bw = Math.min(100f, (worldW - 40f) / 3f - 8f), bh = 52f, gap = 8f;
@@ -948,7 +954,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
                 boolean pressed = isPressed(PRESS_DIFF_BASE + i, uiNow);
                 int face = sel ? DIFF_COLORS[i] : dimColor(DIFF_COLORS[i]);
                 drawPixelButton(c, diffRects[i], face, pressed, sel);
-                drawButtonLabel(c, DIFF_NAMES[i], diffRects[i], 20f, pressed);
+                drawButtonLabel(c, DIFF_NAMES[i], diffRects[i], 20f, pressed, face);
             }
         } else {
             drawText(c, String.valueOf(score), worldW / 2, 140, 84);
@@ -963,7 +969,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             restartRect.set(worldW / 2 - rw / 2, 450, worldW / 2 + rw / 2, 450 + rh);
             boolean restartPressed = isPressed(PRESS_RESTART, uiNow);
             drawPixelButton(c, restartRect, UI_ORANGE, restartPressed, false);
-            drawButtonLabel(c, "RESTART", restartRect, 28f, restartPressed);
+            drawButtonLabel(c, "RESTART", restartRect, 28f, restartPressed, UI_ORANGE);
         }
 
         // Settings button (top-right)
@@ -993,7 +999,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
 
         RectF panel = new RectF(px, py, px + panelW, py + panelH);
         drawPixelPanel(c, panel, 7f);
-        drawCenteredText(c, "SETTINGS", worldW / 2f, py + 40f, 34f);
+        drawLabel(c, "SETTINGS", worldW / 2f, py + 40f, 34f, Paint.Align.CENTER);
 
         float rowX = px + 22f;
         float rowW = panelW - 44f;
@@ -1017,12 +1023,13 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         settingsCheckRect.set(rowX, py + 356f, rowX + rowW, py + 402f);
         boolean checkPressed = isPressed(PRESS_CHECK_UPDATES, now);
         drawPixelButton(c, settingsCheckRect, UI_CREAM_BUTTON, checkPressed, false);
-        drawButtonLabel(c, "CHECK FOR UPDATES", settingsCheckRect, 17.5f, checkPressed);
+        drawButtonLabel(c, "CHECK FOR UPDATES", settingsCheckRect, 17.5f, checkPressed,
+                UI_CREAM_BUTTON);
 
         settingsCloseRect.set(rowX, py + 416f, rowX + rowW, py + 470f);
         boolean donePressed = isPressed(PRESS_DONE, now);
         drawPixelButton(c, settingsCloseRect, UI_GREEN, donePressed, false);
-        drawButtonLabel(c, "DONE", settingsCloseRect, 24f, donePressed);
+        drawButtonLabel(c, "DONE", settingsCloseRect, 24f, donePressed, UI_GREEN);
     }
 
     private void drawSettingRow(Canvas c, RectF rect, String label, boolean enabled,
@@ -1041,7 +1048,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         drawPixelInset(c, rect, UI_ROW, 2.5f);
         drawLabel(c, "NICKNAME", rect.left + 18f, rect.centerY(), 20f, Paint.Align.LEFT);
         String name = hasNickname() ? nickname : "Set name";
-        drawLabel(c, name, rect.right - 16f, rect.centerY(), 15f, Paint.Align.RIGHT);
+        drawLabel(c, name, rect.right - 16f, rect.centerY(), 18f, Paint.Align.RIGHT);
     }
 
     private void drawRanksOverlay(Canvas c) {
@@ -1056,7 +1063,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
 
         RectF panel = new RectF(px, py, px + panelW, py + panelH);
         drawPixelPanel(c, panel, 7f);
-        drawCenteredText(c, "RANKS", worldW / 2f, py + 38f, 34f);
+        drawLabel(c, "RANKS", worldW / 2f, py + 38f, 34f, Paint.Align.CENTER);
 
         // Difficulty tabs.
         float tabX = px + 22f;
@@ -1070,22 +1077,23 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             boolean pressed = isPressed(PRESS_RANKS_TAB_BASE + i, now);
             int face = sel ? DIFF_COLORS[i] : dimColor(DIFF_COLORS[i]);
             drawPixelButton(c, ranksTabRects[i], face, pressed, sel);
-            drawButtonLabel(c, DIFF_NAMES[i], ranksTabRects[i], 18f, pressed);
+            drawButtonLabel(c, DIFF_NAMES[i], ranksTabRects[i], 18f, pressed, face);
         }
 
         // Loading / offline / empty / list states.
         if (ranksLoading) {
-            drawCenteredText(c, "Loading...", worldW / 2f, py + 300f, 28f);
+            drawLabel(c, "Loading...", worldW / 2f, py + 300f, 28f, Paint.Align.CENTER);
         } else if (ranksOffline) {
-            drawCenteredText(c, "OFFLINE", worldW / 2f, py + 268f, 30f);
+            drawLabel(c, "OFFLINE", worldW / 2f, py + 268f, 30f, Paint.Align.CENTER);
             drawLabel(c, "Couldn't load scores", worldW / 2f, py + 306f, 20f,
                     Paint.Align.CENTER);
             ranksRetryRect.set(px + 22f, py + 336f, px + panelW - 22f, py + 382f);
             boolean retryPressed = isPressed(PRESS_RANKS_RETRY, now);
             drawPixelButton(c, ranksRetryRect, UI_CREAM_BUTTON, retryPressed, false);
-            drawButtonLabel(c, "TAP TO RETRY", ranksRetryRect, 18f, retryPressed);
+            drawButtonLabel(c, "TAP TO RETRY", ranksRetryRect, 18f, retryPressed,
+                    UI_CREAM_BUTTON);
         } else if (ranksEntries.isEmpty()) {
-            drawCenteredText(c, "NO SCORES YET", worldW / 2f, py + 300f, 26f);
+            drawLabel(c, "NO SCORES YET", worldW / 2f, py + 300f, 26f, Paint.Align.CENTER);
         } else {
             float rowX = px + 22f;
             float rowW = panelW - 44f;
@@ -1132,7 +1140,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
                 py + panelH - 35f);
         boolean closePressed = isPressed(PRESS_RANKS_CLOSE, now);
         drawPixelButton(c, ranksCloseRect, UI_GREEN, closePressed, false);
-        drawButtonLabel(c, "CLOSE", ranksCloseRect, 24f, closePressed);
+        drawButtonLabel(c, "CLOSE", ranksCloseRect, 24f, closePressed, UI_GREEN);
     }
 
     // ---- Input ----
