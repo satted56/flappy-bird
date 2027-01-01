@@ -85,6 +85,7 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (gameView != null && gameView.closeBirdPickerIfOpen()) return;
         if (gameView != null && gameView.closeRanksIfOpen()) return;
         if (gameView != null && gameView.closeSettingsIfOpen()) return;
         super.onBackPressed();

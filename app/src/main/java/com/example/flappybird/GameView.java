@@ -27,10 +27,14 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Random;
+import java.util.TreeMap;
 import java.util.UUID;
 
 /** Classic Flappy Bird on a SurfaceView. World is a fixed 768 units tall; width follows the screen. */
@@ -72,6 +76,42 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     private Bitmap bgNight, groundNight, pipeBottomNight, pipeTopNight;
     private final Bitmap[] bird = new Bitmap[3];
     private final int[] wingSeq = {0, 1, 2, 1};
+
+    // ---- Bird chooser ----
+    private static class BirdChoice {
+        final String id;
+        final List<Bitmap> frames;
+
+        BirdChoice(String id, List<Bitmap> frames) {
+            this.id = id;
+            this.frames = frames;
+        }
+    }
+
+    private static final String KEY_BIRD = "bird_id";
+    private static final String DEFAULT_BIRD_ID = "default";
+    private static final float BIRD_CAROUSEL_SPACING = 104f;
+    private static final float BIRD_CAROUSEL_LARGE = 2.0f;
+    private static final float BIRD_FLING_VELOCITY = 320f; // world units / second
+    private static final long BIRD_SNAP_NS = 260_000_000L;
+    private final List<BirdChoice> birdChoices = new ArrayList<>();
+    private volatile int selectedBirdIndex;
+    private volatile boolean birdPickerOpen;
+    private volatile boolean birdPickerDragging;
+    private volatile boolean birdPickerAnimating;
+    private volatile float birdPickerPos;
+    private volatile float birdPickerAnimFrom;
+    private volatile int birdPickerTarget;
+    private volatile long birdPickerAnimStartNs;
+    private float birdPickerDownX, birdPickerDownY, birdPickerStartPos, birdPickerLastX;
+    private long birdPickerLastTimeNs;
+    private boolean birdPickerMoved;
+    private float birdPickerVelocity;
+    private final RectF changeBirdRect = new RectF();
+    private final RectF birdCarouselRect = new RectF();
+    private final RectF birdSelectRect = new RectF();
+    private final RectF birdBackRect = new RectF();
+    private final Paint pickerBirdPaint = new Paint();
 
     private final Paint spritePaint = new Paint();       // no filtering = crisp pixels
     private final Paint textPaint = new Paint();
@@ -137,6 +177,9 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     private static final int PRESS_DONE = 5;
     private static final int PRESS_RANKS_RETRY = 6;
     private static final int PRESS_RANKS_CLOSE = 7;
+    private static final int PRESS_CHANGE_BIRD = 30;
+    private static final int PRESS_BIRD_SELECT = 31;
+    private static final int PRESS_BIRD_BACK = 32;
     private static final int PRESS_DIFF_BASE = 10;
     private static final int PRESS_RANKS_TAB_BASE = 20;
     private static final long PRESS_MIN_NS = 100_000_000L;
@@ -224,6 +267,8 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
 
         spritePaint.setFilterBitmap(false);
         spritePaint.setAntiAlias(false);
+        pickerBirdPaint.setFilterBitmap(false);
+        pickerBirdPaint.setAntiAlias(false);
 
         uiFillPaint.setStyle(Paint.Style.FILL);
         uiFillPaint.setAntiAlias(false);
@@ -253,6 +298,8 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         flashPaint.setColor(Color.WHITE);
 
         loadAssets();
+        loadBirdChoices();
+        restoreSelectedBird();
         initAudio(context);
         resetGame();
     }
@@ -356,6 +403,111 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     private Bitmap activePipeBottom() { return nightMode ? pipeBottomNight : pipeBottom; }
     private Bitmap activePipeTop() { return nightMode ? pipeTopNight : pipeTop; }
 
+    private void loadBirdChoices() {
+        birdChoices.clear();
+        List<Bitmap> defaultFrames = new ArrayList<>(3);
+        defaultFrames.add(bird[0]);
+        defaultFrames.add(bird[1]);
+        defaultFrames.add(bird[2]);
+        birdChoices.add(new BirdChoice(DEFAULT_BIRD_ID, defaultFrames));
+
+        Map<String, Bitmap[]> groups = new TreeMap<>();
+        try {
+            String[] files = getContext().getAssets().list("birds");
+            if (files != null) {
+                Arrays.sort(files);
+                for (String file : files) {
+                    String lower = file.toLowerCase(Locale.US);
+                    if (!(lower.endsWith(".png") || lower.endsWith(".webp")
+                            || lower.endsWith(".jpg"))) {
+                        continue;
+                    }
+                    String noExt = file.substring(0, file.lastIndexOf('.')).trim();
+                    if (noExt.isEmpty()) continue;
+                    String base = noExt;
+                    int frameIndex = 0;
+                    int us = noExt.lastIndexOf('_');
+                    if (us > 0 && us == noExt.length() - 2) {
+                        char fc = noExt.charAt(us + 1);
+                        if (fc >= '1' && fc <= '3') {
+                            base = noExt.substring(0, us).trim();
+                            frameIndex = fc - '0';
+                        }
+                    }
+                    if (base.isEmpty()) continue;
+                    Bitmap[] slots = groups.get(base);
+                    if (slots == null) {
+                        slots = new Bitmap[4];
+                        groups.put(base, slots);
+                    }
+                    int slot = frameIndex == 0 ? 0 : frameIndex;
+                    if (slots[slot] != null) continue;
+                    try {
+                        slots[slot] = load("birds/" + file);
+                    } catch (RuntimeException ignored) {
+                    }
+                }
+            }
+        } catch (IOException ignored) {
+        }
+
+        for (Map.Entry<String, Bitmap[]> entry : groups.entrySet()) {
+            Bitmap[] slots = entry.getValue();
+            List<Bitmap> frames = new ArrayList<>(3);
+            boolean hasNumbered = slots[1] != null || slots[2] != null || slots[3] != null;
+            if (hasNumbered) {
+                for (int i = 1; i <= 3; i++) {
+                    if (slots[i] != null) frames.add(slots[i]);
+                }
+            } else if (slots[0] != null) {
+                frames.add(slots[0]);
+            }
+            if (!frames.isEmpty()) {
+                birdChoices.add(new BirdChoice(entry.getKey(), frames));
+            }
+        }
+    }
+
+    private void restoreSelectedBird() {
+        String saved = readString(KEY_BIRD, DEFAULT_BIRD_ID);
+        int idx = 0;
+        for (int i = 0; i < birdChoices.size(); i++) {
+            if (birdChoices.get(i).id.equals(saved)) {
+                idx = i;
+                break;
+            }
+        }
+        selectedBirdIndex = idx;
+    }
+
+    private BirdChoice currentBirdChoice() {
+        if (birdChoices.isEmpty()) return null;
+        int idx = selectedBirdIndex;
+        if (idx < 0 || idx >= birdChoices.size()) idx = 0;
+        return birdChoices.get(idx);
+    }
+
+    private float birdFitScale(Bitmap b) {
+        if (b == null || b.getWidth() <= 0 || b.getHeight() <= 0) return BIRD_SCALE;
+        float boxW = bird[0].getWidth() * BIRD_SCALE;
+        float boxH = bird[0].getHeight() * BIRD_SCALE;
+        return Math.min(boxW / b.getWidth(), boxH / b.getHeight());
+    }
+
+    private int birdFrameIndex(BirdChoice choice, float time, boolean dead) {
+        int n = choice.frames.size();
+        if (n <= 1) return 0;
+        if (dead) return 1 % n;
+        if (n == 3) return wingSeq[(int) (time * 12f) % wingSeq.length];
+        return ((int) (time * 12f)) % n;
+    }
+
+    private int wrapBirdIndex(int value, int mod) {
+        if (mod <= 0) return 0;
+        int r = value % mod;
+        return r < 0 ? r + mod : r;
+    }
+
     // ---- Game logic ----
     private void resetGame() {
         synchronized (gameLock) {
@@ -380,7 +532,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     }
 
     public boolean isReady() {
-        return state == State.READY && !settingsOpen && !ranksOpen;
+        return state == State.READY && !settingsOpen && !ranksOpen && !birdPickerOpen;
     }
 
     private String ensurePlayerId() {
@@ -543,6 +695,63 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         return true;
     }
 
+    private void openBirdPicker() {
+        if (birdPickerOpen || birdChoices.isEmpty()) return;
+        synchronized (gameLock) {
+            int n = birdChoices.size();
+            int idx = wrapBirdIndex(selectedBirdIndex, n);
+            birdPickerPos = idx;
+            birdPickerTarget = idx;
+            birdPickerAnimating = false;
+            birdPickerDragging = false;
+            birdPickerMoved = false;
+            birdPickerVelocity = 0f;
+            birdPickerOpen = true;
+        }
+    }
+
+    public boolean closeBirdPickerIfOpen() {
+        synchronized (gameLock) {
+            if (!birdPickerOpen) return false;
+            birdPickerOpen = false;
+            birdPickerDragging = false;
+            birdPickerAnimating = false;
+            return true;
+        }
+    }
+
+    private void selectPickerBird() {
+        synchronized (gameLock) {
+            int n = birdChoices.size();
+            if (n > 0) {
+                int idx = wrapBirdIndex(birdPickerTarget, n);
+                selectedBirdIndex = idx;
+                prefs.edit().putString(KEY_BIRD, birdChoices.get(idx).id).apply();
+            }
+            birdPickerOpen = false;
+            birdPickerDragging = false;
+            birdPickerAnimating = false;
+        }
+    }
+
+    private float pickerPosAt(long now) {
+        if (!birdPickerAnimating) return birdPickerPos;
+        float t = Math.min(1f, Math.max(0f,
+                (now - birdPickerAnimStartNs) / (float) BIRD_SNAP_NS));
+        float eased = 1f - (1f - t) * (1f - t) * (1f - t);
+        return birdPickerAnimFrom + (birdPickerTarget - birdPickerAnimFrom) * eased;
+    }
+
+    private void snapPickerTo(int target, long now) {
+        float from = pickerPosAt(now);
+        birdPickerPos = from;
+        birdPickerAnimFrom = from;
+        birdPickerTarget = target;
+        birdPickerAnimStartNs = now;
+        birdPickerAnimating = Math.abs(target - from) > 0.0001f;
+        if (!birdPickerAnimating) birdPickerPos = target;
+    }
+
     private float maxRanksScroll() {
         int count = ranksEntries.size();
         if (count <= RANKS_VISIBLE_ROWS) return 0f;
@@ -552,6 +761,11 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
 
     private void checkForUpdatesFromSettings() {
         settingsOpen = false;
+        synchronized (gameLock) {
+            birdPickerOpen = false;
+            birdPickerDragging = false;
+            birdPickerAnimating = false;
+        }
         if (!(getContext() instanceof Activity)) return;
         UpdateChecker.checkManually((Activity) getContext(), this);
     }
@@ -564,6 +778,11 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
 
     private void onSettingsClosed() {
         settingsOpen = false;
+        synchronized (gameLock) {
+            birdPickerOpen = false;
+            birdPickerDragging = false;
+            birdPickerAnimating = false;
+        }
         if (stateListener != null) stateListener.onReady();
     }
 
@@ -587,7 +806,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     private float pipeH() { return activePipeBottom().getHeight() * PIPE_SCALE; }
 
     private void update(float dt) {
-        if (settingsOpen || ranksOpen) return;
+        if (settingsOpen || ranksOpen || birdPickerOpen) return;
         animTime += dt;
         if (flash > 0) flash = Math.max(0, flash - dt * 3f);
 
@@ -922,12 +1141,16 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         for (float x = -groundOffset; x < worldW; x += groundActive.getWidth()) drawBitmap(c, groundActive, x, GROUND_Y, 1f, 1f);
 
         // bird
-        int frame = state == State.DEAD ? 1 : wingSeq[(int) (animTime * 12) % wingSeq.length];
-        Bitmap b = bird[frame];
+        BirdChoice chosenBird = currentBirdChoice();
+        Bitmap b = chosenBird != null
+                ? chosenBird.frames.get(birdFrameIndex(chosenBird, animTime, state == State.DEAD))
+                : bird[0];
+        float birdDrawScale = birdFitScale(b);
         c.save();
         c.translate(BIRD_X, birdY);
         c.rotate(birdAngle);
-        drawBitmap(c, b, -b.getWidth() * BIRD_SCALE / 2f, -b.getHeight() * BIRD_SCALE / 2f, BIRD_SCALE, BIRD_SCALE);
+        drawBitmap(c, b, -b.getWidth() * birdDrawScale / 2f, -b.getHeight() * birdDrawScale / 2f,
+                birdDrawScale, birdDrawScale);
         c.restore();
 
         long uiNow = System.nanoTime();
@@ -985,6 +1208,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         }
         if (settingsOpen) drawSettingsOverlay(c);
         if (ranksOpen) drawRanksOverlay(c);
+        if (birdPickerOpen) drawBirdPickerOverlay(c);
         c.restore();
     }
 
@@ -993,7 +1217,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         c.drawRect(0, 0, worldW, WORLD_H, overlayPaint);
 
         float panelW = Math.min(worldW - 36f, 316f);
-        float panelH = 498f;
+        float panelH = 540f;
         float px = (worldW - panelW) / 2f;
         float py = Math.max(56f, (WORLD_H - panelH) / 2f - 16f);
 
@@ -1020,16 +1244,101 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
                 firstY + 4 * rowH + 30f);
         drawNicknameRow(c, nicknameSettingRect);
 
-        settingsCheckRect.set(rowX, py + 356f, rowX + rowW, py + 402f);
+        changeBirdRect.set(rowX, py + 344f, rowX + rowW, py + 390f);
+        boolean changeBirdPressed = isPressed(PRESS_CHANGE_BIRD, now);
+        drawPixelButton(c, changeBirdRect, UI_CREAM_BUTTON, changeBirdPressed, false);
+        drawButtonLabel(c, "CHANGE BIRD", changeBirdRect, 18f, changeBirdPressed,
+                UI_CREAM_BUTTON);
+
+        settingsCheckRect.set(rowX, py + 400f, rowX + rowW, py + 446f);
         boolean checkPressed = isPressed(PRESS_CHECK_UPDATES, now);
         drawPixelButton(c, settingsCheckRect, UI_CREAM_BUTTON, checkPressed, false);
         drawButtonLabel(c, "CHECK FOR UPDATES", settingsCheckRect, 17.5f, checkPressed,
                 UI_CREAM_BUTTON);
 
-        settingsCloseRect.set(rowX, py + 416f, rowX + rowW, py + 470f);
+        settingsCloseRect.set(rowX, py + 458f, rowX + rowW, py + 512f);
         boolean donePressed = isPressed(PRESS_DONE, now);
         drawPixelButton(c, settingsCloseRect, UI_GREEN, donePressed, false);
         drawButtonLabel(c, "DONE", settingsCloseRect, 24f, donePressed, UI_GREEN);
+    }
+
+    private void drawBirdPickerOverlay(Canvas c) {
+        long now = System.nanoTime();
+        if (birdPickerAnimating) {
+            float t = (now - birdPickerAnimStartNs) / (float) BIRD_SNAP_NS;
+            if (t >= 1f) {
+                birdPickerPos = birdPickerTarget;
+                birdPickerAnimating = false;
+            } else {
+                float eased = 1f - (1f - t) * (1f - t) * (1f - t);
+                birdPickerPos = birdPickerAnimFrom
+                        + (birdPickerTarget - birdPickerAnimFrom) * eased;
+            }
+        }
+        c.drawRect(0, 0, worldW, WORLD_H, overlayPaint);
+
+        float panelW = Math.min(worldW - 20f, 360f);
+        float panelH = 500f;
+        float px = (worldW - panelW) / 2f;
+        float py = Math.max(48f, (WORLD_H - panelH) / 2f - 10f);
+        RectF panel = new RectF(px, py, px + panelW, py + panelH);
+        drawPixelPanel(c, panel, 7f);
+        drawLabel(c, "CHANGE BIRD", worldW / 2f, py + 38f, 32f, Paint.Align.CENTER);
+
+        birdCarouselRect.set(px + 16f, py + 66f, px + panelW - 16f, py + 300f);
+        drawPixelInset(c, birdCarouselRect, UI_ROW, 2.5f);
+        float centerX = birdCarouselRect.centerX();
+        float centerY = birdCarouselRect.centerY();
+        int n = birdChoices.size();
+        if (n > 0) {
+            float mod = ((birdPickerPos % n) + n) % n;
+            c.save();
+            c.clipRect(birdCarouselRect.left + 4f, birdCarouselRect.top + 4f,
+                    birdCarouselRect.right - 4f, birdCarouselRect.bottom - 4f);
+            for (int pass = 0; pass < 2; pass++) {
+                for (int i = 0; i < n; i++) {
+                    float delta = i - mod;
+                    if (delta > n / 2f) delta -= n;
+                    if (delta < -n / 2f) delta += n;
+                    float t = Math.abs(delta);
+                    boolean nearest = t <= 0.5f;
+                    if ((pass == 0) == nearest) continue;
+                    if (t > 2.6f) continue;
+                    float sizeFactor = 1f - 0.42f * Math.min(t, 1f)
+                            - 0.15f * Math.max(0f, t - 1f);
+                    sizeFactor = Math.max(0.38f, sizeFactor);
+                    float alpha = Math.max(0f, 1f - 0.42f * t);
+                    if (alpha <= 0.02f) continue;
+                    BirdChoice choice = birdChoices.get(i);
+                    Bitmap frame = choice.frames.get(birdFrameIndex(choice, animTime, false));
+                    float drawScale = birdFitScale(frame) * BIRD_CAROUSEL_LARGE * sizeFactor;
+                    float halfW = frame.getWidth() * drawScale / 2f;
+                    float halfH = frame.getHeight() * drawScale / 2f;
+                    float x = centerX + delta * BIRD_CAROUSEL_SPACING;
+                    if (x + halfW < birdCarouselRect.left
+                            || x - halfW > birdCarouselRect.right) {
+                        continue;
+                    }
+                    pickerBirdPaint.setAlpha((int) (255f * Math.min(1f, alpha)));
+                    dst.set(x - halfW, centerY - halfH, x + halfW, centerY + halfH);
+                    c.drawBitmap(frame, null, dst, pickerBirdPaint);
+                }
+            }
+            c.restore();
+        }
+
+        drawLabel(c, "SWIPE OR TAP TO CHOOSE", worldW / 2f, py + 324f, 16f,
+                Paint.Align.CENTER);
+
+        birdSelectRect.set(px + 22f, py + 350f, px + panelW - 22f, py + 404f);
+        boolean selectPressed = isPressed(PRESS_BIRD_SELECT, now);
+        drawPixelButton(c, birdSelectRect, UI_GREEN, selectPressed, false);
+        drawButtonLabel(c, "SELECT", birdSelectRect, 24f, selectPressed, UI_GREEN);
+
+        birdBackRect.set(px + 22f, py + 416f, px + panelW - 22f, py + 468f);
+        boolean backPressed = isPressed(PRESS_BIRD_BACK, now);
+        drawPixelButton(c, birdBackRect, UI_CREAM_BUTTON, backPressed, false);
+        drawButtonLabel(c, "BACK", birdBackRect, 22f, backPressed, UI_CREAM_BUTTON);
     }
 
     private void drawSettingRow(Canvas c, RectF rect, String label, boolean enabled,
@@ -1151,6 +1460,10 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
             pressedPointerDown = false;
         }
+        if (birdPickerOpen) {
+            handleBirdPickerTouch(action, wx, wy);
+            return true;
+        }
         if (ranksOpen && action != MotionEvent.ACTION_DOWN) {
             if (ranksDragging) {
                 if (action == MotionEvent.ACTION_MOVE) {
@@ -1177,6 +1490,9 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
                 setNightMode(!nightMode);
             } else if (nicknameSettingRect.contains(wx, wy)) {
                 if (settingsListener != null) settingsListener.onEditNickname();
+            } else if (changeBirdRect.contains(wx, wy)) {
+                markPressed(PRESS_CHANGE_BIRD);
+                openBirdPicker();
             } else if (settingsCheckRect.contains(wx, wy)) {
                 markPressed(PRESS_CHECK_UPDATES);
                 checkForUpdatesFromSettings();
@@ -1241,6 +1557,84 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
                 break;
         }
         return true;
+    }
+
+    private void handleBirdPickerTouch(int action, float wx, float wy) {
+        synchronized (gameLock) {
+            long now = System.nanoTime();
+            if (action == MotionEvent.ACTION_DOWN) {
+                if (birdSelectRect.contains(wx, wy)) {
+                    markPressed(PRESS_BIRD_SELECT);
+                    selectPickerBird();
+                    return;
+                }
+                if (birdBackRect.contains(wx, wy)) {
+                    markPressed(PRESS_BIRD_BACK);
+                    closeBirdPickerIfOpen();
+                    return;
+                }
+                if (birdCarouselRect.contains(wx, wy)) {
+                    birdPickerPos = pickerPosAt(now);
+                    birdPickerAnimating = false;
+                    birdPickerTarget = Math.round(birdPickerPos);
+                    birdPickerDragging = true;
+                    birdPickerMoved = false;
+                    birdPickerDownX = wx;
+                    birdPickerDownY = wy;
+                    birdPickerStartPos = birdPickerPos;
+                    birdPickerLastX = wx;
+                    birdPickerLastTimeNs = now;
+                    birdPickerVelocity = 0f;
+                }
+                return;
+            }
+            if (!birdPickerDragging) return;
+            if (action == MotionEvent.ACTION_MOVE) {
+                float dx = wx - birdPickerDownX;
+                float dy = wy - birdPickerDownY;
+                if (!birdPickerMoved
+                        && (Math.abs(dx) > 7f || Math.abs(dy) > 7f)) {
+                    birdPickerMoved = true;
+                }
+                if (birdPickerMoved) {
+                    birdPickerPos = birdPickerStartPos - dx / BIRD_CAROUSEL_SPACING;
+                    birdPickerTarget = Math.round(birdPickerPos);
+                    long dt = now - birdPickerLastTimeNs;
+                    if (dt > 0) {
+                        birdPickerVelocity = (wx - birdPickerLastX)
+                                / (dt / 1_000_000_000f);
+                        birdPickerLastX = wx;
+                        birdPickerLastTimeNs = now;
+                    }
+                }
+            } else if (action == MotionEvent.ACTION_UP
+                    || action == MotionEvent.ACTION_CANCEL) {
+                birdPickerDragging = false;
+                if (action == MotionEvent.ACTION_CANCEL) {
+                    snapPickerTo(Math.round(birdPickerPos), now);
+                } else if (birdPickerMoved) {
+                    if (now - birdPickerLastTimeNs > 120_000_000L) {
+                        birdPickerVelocity = 0f;
+                    }
+                    int target;
+                    if (Math.abs(birdPickerVelocity) > BIRD_FLING_VELOCITY) {
+                        if (birdPickerVelocity < 0f) {
+                            target = (int) Math.floor(birdPickerPos) + 1;
+                        } else {
+                            target = (int) Math.ceil(birdPickerPos) - 1;
+                        }
+                    } else {
+                        target = Math.round(birdPickerPos);
+                    }
+                    snapPickerTo(target, now);
+                } else {
+                    float offset = (wx - birdCarouselRect.centerX()) / BIRD_CAROUSEL_SPACING;
+                    int step = Math.round(offset);
+                    int base = Math.round(pickerPosAt(now));
+                    snapPickerTo(base + step, now);
+                }
+            }
+        }
     }
 
     // ---- Loop / lifecycle ----
