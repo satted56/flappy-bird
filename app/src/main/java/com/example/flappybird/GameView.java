@@ -494,12 +494,12 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         return Math.min(boxW / b.getWidth(), boxH / b.getHeight());
     }
 
-    private int birdFrameIndex(BirdChoice choice, float time, boolean dead) {
+    private int birdFrameIndex(BirdChoice choice, float time) {
         int n = choice.frames.size();
         if (n <= 1) return 0;
-        if (dead) return 1 % n;
-        if (n == 3) return wingSeq[(int) (time * 12f) % wingSeq.length];
-        return ((int) (time * 12f)) % n;
+        // Frame order 1, 2, 3, 2 (0-based: 0, 1, 2, 1).
+        int frame = wingSeq[(int) (time * 12f) % wingSeq.length];
+        return frame % n;
     }
 
     private int wrapBirdIndex(int value, int mod) {
@@ -1143,7 +1143,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         // bird
         BirdChoice chosenBird = currentBirdChoice();
         Bitmap b = chosenBird != null
-                ? chosenBird.frames.get(birdFrameIndex(chosenBird, animTime, state == State.DEAD))
+                ? chosenBird.frames.get(birdFrameIndex(chosenBird, animTime))
                 : bird[0];
         float birdDrawScale = birdFitScale(b);
         c.save();
@@ -1290,6 +1290,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         float centerX = birdCarouselRect.centerX();
         float centerY = birdCarouselRect.centerY();
         int n = birdChoices.size();
+        float previewTime = (float) ((now / 1_000_000_000.0) % 1000.0);
         if (n > 0) {
             float mod = ((birdPickerPos % n) + n) % n;
             c.save();
@@ -1310,7 +1311,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
                     float alpha = Math.max(0f, 1f - 0.42f * t);
                     if (alpha <= 0.02f) continue;
                     BirdChoice choice = birdChoices.get(i);
-                    Bitmap frame = choice.frames.get(birdFrameIndex(choice, animTime, false));
+                    Bitmap frame = choice.frames.get(birdFrameIndex(choice, previewTime));
                     float drawScale = birdFitScale(frame) * BIRD_CAROUSEL_LARGE * sizeFactor;
                     float halfW = frame.getWidth() * drawScale / 2f;
                     float halfH = frame.getHeight() * drawScale / 2f;
